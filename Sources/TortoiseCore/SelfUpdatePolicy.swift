@@ -8,6 +8,12 @@ public struct LauncherReleaseInfo: Sendable, Equatable {
     public let pageURL: URL
     public let archiveURL: URL
     public let checksumURL: URL
+
+    public var isOfficialDMG: Bool {
+        let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+        return SelfUpdatePolicy.components(tag) != nil &&
+            archiveURL.absoluteString == "\(LauncherIdentity.repositoryURL.absoluteString)/releases/download/\(tag)/Tortoise-\(version)-macOS-arm64.dmg"
+    }
 }
 
 public enum SelfUpdatePolicyError: Error, Equatable, LocalizedError {
@@ -25,6 +31,18 @@ public enum SelfUpdatePolicyError: Error, Equatable, LocalizedError {
 }
 
 public enum SelfUpdatePolicy {
+    static func components(_ tag: String) -> [Int]? {
+        let parts = (tag.hasPrefix("v") ? tag.dropFirst() : tag[...]).split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }) else { return nil }
+        let numbers = parts.compactMap { Int($0) }
+        return numbers.count == 3 ? numbers : nil
+    }
+
+    public static func isNewer(_ tag: String, than current: String = LauncherIdentity.version) throws -> Bool {
+        guard let next = components(tag), let installed = components(current) else { throw SelfUpdatePolicyError.malformedRelease }
+        return installed.lexicographicallyPrecedes(next)
+    }
+
     public static func validateFeedURL(_ url: URL) throws {
         guard OctoIsolation.isAllowedHTTPSDownload(url) else {
             throw SelfUpdatePolicyError.insecureOrBlockedFeed(url.absoluteString)
@@ -43,11 +61,14 @@ public enum SelfUpdatePolicy {
             }
         }
         struct GHRelease: Decodable {
+            let draft: Bool?
+            let prerelease: Bool?
             let tagName: String
             let name: String?
             let htmlURL: String
             let assets: [GHAsset]
             enum CodingKeys: String, CodingKey {
+                case draft, prerelease
                 case tagName = "tag_name"
                 case name
                 case htmlURL = "html_url"
@@ -55,9 +76,10 @@ public enum SelfUpdatePolicy {
             }
         }
         guard let release = try? JSONDecoder().decode(GHRelease.self, from: data),
+              release.draft != true, release.prerelease != true,
               let pageURL = URL(string: release.htmlURL),
               OctoIsolation.isAllowedHTTPSDownload(pageURL),
-              let archive = release.assets.first(where: {
+              let archive = release.assets.first(where: { $0.name.hasSuffix("-macOS-arm64.dmg") }) ?? release.assets.first(where: {
                   $0.name.hasSuffix("-macOS-arm64.zip") || $0.name.hasSuffix("-macOS-arm64.dmg")
               }),
               let archiveURL = URL(string: archive.browserDownloadURL),

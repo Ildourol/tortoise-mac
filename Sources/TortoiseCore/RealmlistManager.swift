@@ -41,6 +41,10 @@ public enum RealmlistManager {
         _ = try SafeFS.containedURL(for: ".tortoise/backups", in: clientRoot, allowStateDirectory: true)
         let fm = FileManager.default
         let backupDir = backupsDirectory(in: clientRoot)
+        for name in ["realmlist.wtf.original", "Config.wtf.original"] {
+            let file = try SafeFS.containedURL(for: ".tortoise/backups/" + name, in: clientRoot, allowStateDirectory: true)
+            if let info = SafeFileInfo(lstatAt: file), !info.isRegularFile { throw SafeFSError.invalidPath(name) }
+        }
         var didRealmlist = false
         var didConfig = false
 
@@ -107,8 +111,6 @@ public enum RealmlistManager {
             matches = (rlValue?.lowercased() == target)
                 && (cfgRealmList?.lowercased() == target)
                 && !hasOcto
-                && patchlists.isEmpty
-                && (cfgPatchlist?.isEmpty ?? true)
         } else {
             matches = nil
         }
@@ -125,8 +127,8 @@ public enum RealmlistManager {
     }
 
     /// Backs up originals, applies `profile` to BOTH `realmlist.wtf` and `WTF/Config.wtf` `realmList`,
-    /// preserves CRLF and unrelated lines, and comments out any active `set patchlist` lines.
-    public static func apply(_ profile: ServerProfile, to clientRoot: URL) throws -> ApplyResult {
+    /// preserves CRLF and unrelated lines, and only clears patchlists when explicitly requested.
+    public static func apply(_ profile: ServerProfile, to clientRoot: URL, clearPatchlists: Bool = false) throws -> ApplyResult {
         try profile.validate()
         let backups = try ensureOriginalBackups(in: clientRoot)
 
@@ -147,7 +149,7 @@ public enum RealmlistManager {
                 if directive.keyword == "realmlist" {
                     lines[i] = desiredLine
                     replaced = true
-                } else if directive.keyword == "patchlist" && !profile.setPatchlist {
+                } else if directive.keyword == "patchlist" && clearPatchlists {
                     let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
                     commentedPatchlists.append(trimmed)
                     lines[i] = "; disabled-by-tortoise: \(trimmed)"
@@ -166,7 +168,7 @@ public enum RealmlistManager {
         }
 
         let updatedCfg = try ConfigWtf.set("realmList", to: profile.formattedAddress, in: clientRoot)
-        if !profile.setPatchlist, ConfigWtf.value(of: "patchlist", in: clientRoot) != nil {
+        if clearPatchlists, ConfigWtf.value(of: "patchlist", in: clientRoot) != nil {
             try ConfigWtf.set("patchlist", to: "", in: clientRoot)
         }
         return ApplyResult(
@@ -181,6 +183,12 @@ public enum RealmlistManager {
     /// Restores the original backed-up `realmlist.wtf` (and `WTF/Config.wtf` if backed up).
     @discardableResult
     public static func restoreOriginalBackups(in clientRoot: URL) throws -> Bool {
+        for name in ["realmlist.wtf.original", "Config.wtf.original"] {
+            let backup = try SafeFS.containedURL(for: ".tortoise/backups/" + name, in: clientRoot, allowStateDirectory: true)
+            if let info = SafeFileInfo(lstatAt: backup), !info.isRegularFile {
+                throw SafeFSError.invalidPath(name)
+            }
+        }
         let fm = FileManager.default
         var restored = false
 

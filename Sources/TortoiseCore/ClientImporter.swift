@@ -45,8 +45,15 @@ public enum ClientImporter {
     ) throws -> ImportResult {
         let srcRoot = sourceFolder.standardizedFileURL
         let dstRoot = destinationFolder.standardizedFileURL
-        guard srcRoot != dstRoot else {
-            return try importInPlace(sourceFolder: srcRoot)
+        let src = srcRoot.resolvingSymlinksInPath().path(percentEncoded: false)
+        let dst = dstRoot.resolvingSymlinksInPath().path(percentEncoded: false)
+        guard src != dst, !dst.hasPrefix(src + "/"), !src.hasPrefix(dst + "/") else {
+            throw ClientImporterError.invalidDestination
+        }
+        if let info = SafeFileInfo(lstatAt: dstRoot) {
+            guard info.isDirectory, !info.isSymlink,
+                  try FileManager.default.contentsOfDirectory(atPath: dst).allSatisfy({ $0 == ".DS_Store" })
+            else { throw ClientImporterError.invalidDestination }
         }
 
         // 1. Validate source before touching destination.
@@ -88,7 +95,8 @@ public enum ClientImporter {
                 throw ClientImporterError.copyChecksumMismatch(item.rel)
             }
             let targetURL = try SafeFS.containedURL(for: item.rel, in: dstRoot)
-            try SafeFS.atomicReplace(from: stagedFile, to: targetURL)
+            try fm.createDirectory(at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.moveItem(at: stagedFile, to: targetURL)
             copiedBytes += item.size
             progress?(copiedBytes, totalBytes, item.rel)
 
@@ -175,10 +183,12 @@ public enum ClientImporter {
 }
 
 public enum ClientImporterError: Error, Equatable, LocalizedError {
+    case invalidDestination
     case copyChecksumMismatch(String)
 
     public var errorDescription: String? {
         switch self {
+        case .invalidDestination: "Choose an empty folder outside the current game folder. Create a new folder in the picker if needed."
         case .copyChecksumMismatch(let path): "Copied file checksum mismatch for \(path)."
         }
     }

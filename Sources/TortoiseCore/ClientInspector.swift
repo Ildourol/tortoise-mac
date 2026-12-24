@@ -22,6 +22,14 @@ public struct ClientInspectionReport: Sendable, Equatable {
     public let companionFiles: [String]
     /// Files that warrant user awareness (e.g., Octo-specific redirectors). Never deleted automatically.
     public let warnings: [String]
+    public let detectedMods: [String: String]
+    public let executableBaseline: String
+
+    public func modStatus(_ key: String) -> String {
+        let listed = dllsTxtEntries.contains { CommunityMod.normalizedModName($0) == key }
+        if listed { return detectedMods[key] == nil ? "Listed · file unconfirmed" : "Listed · unverified" }
+        return detectedMods[key] == nil ? "Not detected" : "Present · not listed"
+    }
 
     public var binaryPatchesAllowed: Bool {
         if case .matchedProfile(let profile) = signatureDecision {
@@ -50,8 +58,24 @@ public enum ClientInspector {
     /// Reported as warnings only — never deleted automatically.
     private static let flaggedFiles: [String: String] = [
         "mods/octologin.dll": "Detected OctoLogin.dll — redirects logins to OctoWoW servers. Review before launching.",
-        "transmogfix.dll": "Detected Octo-specific transmogfix.dll — not used by clean Turtle WoW.",
+
     ]
+
+    public static func conflicts(in entries: [String]) -> [String] {
+        let names = entries.map(CommunityMod.normalizedModName).filter { !$0.isEmpty }
+        let unique = Set(names)
+        var issues = [String]()
+        if unique.count != names.count { issues.append("Duplicate DLL names in dlls.txt. Review the load list.") }
+        if unique.contains("libsiliconpatch") && unique.contains("nampower") {
+            issues.append("libSiliconPatch conflicts with nampower. Disable one before using VanillaFixes.")
+        }
+        if unique.contains("unitxp_sp3") && unique.contains("wow_turbo") {
+            issues.append("UnitXP SP3 and wow_turbo provide overlapping UnitXP functions.")
+        }
+        if unique.contains("vanillahelpers") { issues.append("VanillaHelpers is incompatible with FEX.") }
+        if unique.contains("octologin") { issues.append("OctoLogin can redirect logins. Remove its load entry.") }
+        return issues
+    }
 
     public static func inspect(clientRoot: URL) throws -> ClientInspectionReport {
         let root = clientRoot.standardizedFileURL
@@ -98,8 +122,8 @@ public enum ClientInspector {
         let realmlistText = hasRealmlist ? realmlistURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } : nil
 
         let configValues = ConfigWtf.allValues(in: root)
-        let configRealmList = ConfigWtf.value(of: "realmList", in: root)
-        let configRealmName = ConfigWtf.value(of: "realmName", in: root)
+        let configRealmList = configValues.first { $0.key.lowercased() == "realmlist" }?.value
+        let configRealmName = configValues.first { $0.key.lowercased() == "realmname" }?.value
 
         let hasVanillaFixes = (try? SafeFS.containedURL(for: "VanillaFixes.exe", in: root))
             .flatMap { SafeFileInfo(lstatAt: $0)?.isRegularFile } ?? false
@@ -107,27 +131,51 @@ public enum ClientInspector {
             .flatMap { SafeFileInfo(lstatAt: $0)?.isRegularFile } ?? false
         let hasDllsTxt = (try? SafeFS.containedURL(for: "dlls.txt", in: root))
             .flatMap { SafeFileInfo(lstatAt: $0)?.isRegularFile } ?? false
-        let dllEntries = hasDllsTxt ? DllsTxt.load(from: root).activeEntries : []
+        let dllFile = try? SafeFS.containedURL(for: "dlls.txt", in: root)
+        let oversized = dllFile.flatMap { SafeFileInfo(lstatAt: $0) }.map { $0.size > 1 << 20 } ?? false
+        let dllEntries = hasDllsTxt && !oversized ? DllsTxt.load(from: root).activeEntries : []
 
         let knownCompanions = ["TurtleWoW.exe", "TWPatcher.exe", "twloader.dll", "twdiscord.dll"]
         let companions = knownCompanions.filter { name in
             (try? SafeFS.containedURL(for: name, in: root)).flatMap { SafeFileInfo(lstatAt: $0)?.isRegularFile } ?? false
         }
 
-        var warnings: [String] = []
+        var detected: [String: String] = [:]
+        for name in ["UnitXP_SP3", "VanillaHelpers", "wow_turbo", "libSiliconPatch", "transmogfix"] {
+            for prefix in ["", "mods/"] {
+                let relative = prefix + name + ".dll"
+                guard let url = try? SafeFS.containedURL(for: relative, in: root),
+                      let info = SafeFileInfo(lstatAt: url), info.isRegularFile else { continue }
+                detected[name.lowercased()] = relative
+                break
+            }
+        }
+        var baseline = "No local baseline"
+        if let file = try? SafeFS.containedURL(for: ".tortoise/import-manifest.json", in: root, allowStateDirectory: true),
+           let info = SafeFileInfo(lstatAt: file), info.isRegularFile, info.size <= 16 << 20,
+           let manifest = try? IntegrityManifest.load(from: root),
+           let entry = manifest.entries.first(where: { $0.relativePath.lowercased() == "wow.exe" }) {
+            baseline = entry.sha256 == exeInfo.sha256 && entry.size == exeInfo.fileSize ? "Matches local import" : "Changed since import"
+        }
+        var warnings = conflicts(in: dllEntries)
+        if oversized { warnings.append("dlls.txt exceeds the inspection size limit.") }
+        if baseline == "Changed since import" { warnings.append("WoW.exe changed since registration. Verify the source of the update.") }
+        if dllEntries.contains(where: { CommunityMod.normalizedModName($0) == "transmogfix" }) {
+            warnings.append("transmogfix is listed in dlls.txt. Compatibility is unverified.")
+        }
         for (rel, message) in flaggedFiles.sorted(by: { $0.key < $1.key }) {
             if let url = try? SafeFS.containedURL(for: rel, in: root), SafeFileInfo(lstatAt: url) != nil {
                 warnings.append(message)
             }
         }
-        if let realmlistText, realmlistText.lowercased().contains("octowow.st") {
+        if let realmlistText, realmlistText.lowercased().contains("octowow.st"), (try? RealmlistManager.audit(in: root).hasOctoOverride) == true {
             warnings.append("realmlist.wtf references octowow.st — configure your server profile before launching.")
         }
         if let configRealmList, configRealmList.lowercased().contains("octowow.st") {
             warnings.append("WTF/Config.wtf realmList references octowow.st — configure your server profile before launching.")
         }
-        if let patchlist = ConfigWtf.value(of: "patchlist", in: root), !patchlist.isEmpty {
-            warnings.append("WTF/Config.wtf sets patchlist=\"\(patchlist)\" — audit before launching.")
+        if configValues.contains(where: { $0.key.lowercased() == "patchlist" && $0.value.lowercased().contains("octowow.st") }) {
+            warnings.append("Blocked OctoWoW patchlist. Review Server settings.")
         }
         if !hasVanillaFixes && !dllEntries.isEmpty {
             warnings.append("dlls.txt lists \(dllEntries.joined(separator: ", ")), but VanillaFixes.exe is not present in the client root.")
@@ -157,7 +205,7 @@ public enum ClientInspector {
             hasDllsTxt: hasDllsTxt,
             dllsTxtEntries: dllEntries,
             companionFiles: companions,
-            warnings: warnings
+            warnings: warnings, detectedMods: detected, executableBaseline: baseline
         )
     }
 

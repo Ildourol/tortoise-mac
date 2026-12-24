@@ -148,10 +148,10 @@ final class LauncherModel {
         didSet { defaults.set(checkLauncherUpdates, forKey: Keys.checkLauncherUpdates) }
     }
     var releaseFeedURLString: String {
-        didSet { defaults.set(releaseFeedURLString, forKey: Keys.releaseFeedURL) }
+        didSet { defaults.set(releaseFeedURLString, forKey: Keys.releaseFeedURL); availableRelease = nil; updateCheckStatus = "Feed changed. Check for updates." }
     }
     var availableRelease: LauncherReleaseInfo?
-    var updateCheckStatus: String = "Self-updates disabled (no feed configured)"
+    var updateCheckStatus: String = "No update check yet."
 
     private var started = false
     private var watchTask: Task<Void, Never>?
@@ -184,7 +184,7 @@ final class LauncherModel {
             .flatMap { try? JSONDecoder().decode(DisplayOptions.self, from: $0) } ?? Self.recommendedDisplay()
         self.favoriteAddons = defaults.data(forKey: Keys.favoriteAddons).map(FavoriteAddon.list(from:)) ?? []
         self.checkLauncherUpdates = defaults.bool(forKey: Keys.checkLauncherUpdates)
-        self.releaseFeedURLString = defaults.string(forKey: Keys.releaseFeedURL) ?? ""
+        self.releaseFeedURLString = defaults.string(forKey: Keys.releaseFeedURL) ?? LauncherIdentity.defaultReleaseFeed?.absoluteString ?? ""
     }
 
     // MARK: - Lifecycle
@@ -447,10 +447,12 @@ final class LauncherModel {
         }
     }
 
-    func applySelectedServerRealmlist() {
+    func applySelectedServerRealmlist(clearPatchlists: Bool = false) {
+        guard activity == .idle, !gameIsRunning, !addonBusy, !patchBusy else { return }
         guard let folder = clientFolder, let profile = selectedServer else { return }
         do {
-            let res = try RealmlistManager.apply(profile, to: folder)
+            let res = try RealmlistManager.apply(profile, to: folder, clearPatchlists: clearPatchlists)
+            Task { await refreshClientStatus() }
             realmlistAudit = try? RealmlistManager.audit(in: folder, expectedProfile: profile)
             var notes = ["Applied \(profile.formattedAddress) to realmlist.wtf and WTF/Config.wtf."]
             if !res.commentedOutPatchlists.isEmpty {
@@ -463,9 +465,11 @@ final class LauncherModel {
     }
 
     func restoreOriginalRealmlist() {
+        guard activity == .idle, !gameIsRunning, !addonBusy, !patchBusy else { return }
         guard let folder = clientFolder else { return }
         do {
             let restored = try RealmlistManager.restoreOriginalBackups(in: folder)
+            Task { await refreshClientStatus() }
             realmlistAudit = try? RealmlistManager.audit(in: folder, expectedProfile: selectedServer)
             notice = Notice(
                 title: restored ? "Backups restored" : "No backups found",
@@ -971,12 +975,31 @@ final class LauncherModel {
             let config = URLSessionConfiguration.tortoiseDefault
             let session = URLSession(configuration: config, delegate: HTTPSRedirectGuard(), delegateQueue: nil)
             defer { session.finishTasksAndInvalidate() }
-            let (data, response) = try await session.data(from: url)
+            availableRelease = nil
+            let (bytes, response) = try await session.bytes(from: url)
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < 1 << 20 else { throw SelfUpdatePolicyError.malformedRelease }
+                data.append(byte)
+            }
+            guard trimmed == releaseFeedURLString.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                 updateCheckStatus = "Release feed returned non-200 response."
                 return
             }
             let release = try SelfUpdatePolicy.parseGitHubRelease(fromJSON: data)
+            if url == LauncherIdentity.defaultReleaseFeed {
+                guard release.isOfficialDMG, release.pageURL.absoluteString == "\(LauncherIdentity.repositoryURL.absoluteString)/releases/tag/\(release.tag)" else {
+                    throw SelfUpdatePolicyError.malformedRelease
+                }
+            }
+            guard try SelfUpdatePolicy.isNewer(release.tag) else {
+                updateCheckStatus = "No newer stable version available."
+                return
+            }
+            if release.isOfficialDMG && notice == nil {
+                notice = Notice(title: "Tortoise \(release.tag) available", detail: "Open Settings → Launcher Updates to download the DMG.", revealURL: nil, isError: false)
+            }
             availableRelease = release
             updateCheckStatus = "Latest release: \(release.tag)"
         } catch {

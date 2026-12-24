@@ -163,3 +163,17 @@ struct ImportAndZipTests {
         #expect(result.skippedPaths.count == 1)
     }
 }
+
+@Test("Copy refuses overlapping or occupied destinations without replacing files")
+func copySafety() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = root.appending(path: "game")
+    try TestSupport.makeSyntheticClient(in: source)
+    let other = root.appending(path: "other")
+    let marker = try TestSupport.writeFile("WoW.exe", content: Data([7]), in: other)
+    for target in [root, source, source.appending(path: "copy"), other] {
+        #expect(throws: ClientImporterError.invalidDestination) { _ = try ClientImporter.copyClient(from: source, to: target) }
+    }
+    #expect(try Data(contentsOf: marker) == Data([7]))
+}

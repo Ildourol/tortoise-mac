@@ -15,6 +15,8 @@ Test with a copy of your game folder. Third-party mods and addons can execute co
 
 ## Features
 
+**Client safety in 0.4.1** — Choose an empty folder outside the game for Copy Client. Register in Place records a local baseline, not publisher verification. Mods distinguishes files from dlls.txt entries. VanillaFixes conflicts must be resolved before launching with that loader. Settings offers optional automatic GitHub checks and a DMG download link. Installation still requires replacing the app.
+
 Click the warning on Play for inspection details. Display offers Battery, Balanced, Performance and Ultra presets. Presets match the display, reset the battery-only cap and change Retina, pacing and FPS settings. Diagnostics shows the target frame budget. Enable the Metal HUD before launch to compare actual performance.
 
 In Display, new installations choose Retina and an FPS cap from the Metal device name, memory budget and screen refresh rate. Existing users can apply recommendations manually. Raw mouse input defaults on for compatible clients. Select DXVK for shader and pipeline caching, frame pacing and 1×–3× hardware cursor scaling. Enable Hardware cursor in Tweaks. Metal manages its own caches. Relaunch the game after changing settings.
@@ -23,7 +25,7 @@ In Display, new installations choose Retina and an FPS cap from the Metal device
 - **Same clean dark-glass layout as OctoMac:** 214 pt left sidebar (`Play`, `Addons`, `Mods`, `Patches`, `Tweaks`, `Display`, `Settings`, `Server`, `Diagnostics`, `About`) with `Friz Quadrata` / `Cinzel` typography, `⌘1`–`⌘0` shortcuts, `Addons (N)` update badge, and compact mode below 705 pt.
 - **Your client, your server:** Import an existing local client folder (read-only registration or verified copy, external SSD supported) or install from a user-supplied ZIP archive with Zip Slip, symlink, and zip-bomb pre-flight checks.
 - **Zero OctoWoW game coupling:** No OctoWoW client downloads, manifests, automatic game updates, executable replacements, `oldClientArchives` deletions (`patch-6.mpq` / `patch-7.mpq` collision eliminated), `OctoSite` hidden WebKit scraping, or Project Reforged default packs.
-- **Protected realmlist & server profiles:** Store local/LAN or remote server profiles (`servers.json`). Tortoise backs up original `realmlist.wtf` and `WTF/Config.wtf` before applying changes, updates both realm keys, comments out overriding `set patchlist` lines, and blocks `octowow.st` redirects.
+- **Protected realmlist & server profiles:** Store local/LAN or remote server profiles (`servers.json`). Tortoise backs up original `realmlist.wtf` and `WTF/Config.wtf` before applying changes, updates both realm keys, preserves patchlists unless explicitly cleared, and blocks `octowow.st` redirects.
 - Apple Silicon FEX with Metal by default and optional DXVK 3.1.1 over KosmicKrisp.
 - **Decoupled addon management:** Browse/search custom JSON catalogs (`addon-repos.json`, HTTPS or local `file://`), install/update/remove addons via shallow HTTPS git clones without ever running `git` inside addon folders, manage favorites, and parse multi-interface `.toc` headers with bounded reads.
 - **Optional custom MPQ `PatchManager`:** Starts empty (zero optional MPQs installed by default). Protects base client archives, validates MPQ headers + SHA-256 checksums, detects conflicts, supports enable/disable, Trash removal with backups, rollback, and opt-in HTTPS-only custom patch repositories.
@@ -106,7 +108,7 @@ swift run tortoise launch "/path/to/copy-of-1.18.1-7272" --host <server-ip>
 
 ## Status
 
-- **Phases 1–5 (`0.4.0` on `main`):** Source complete (`TortoiseCore`, `tortoise` CLI, `TortoiseApp` SwiftUI app, packaging scripts, and GitHub Actions macOS DMG release workflow). Releases: `v0.4.0` (stable, FEX), `v0.1.1` (Rosetta 2 baseline), `v0.2.0` (Pre-release, FEX preview), `v0.2.1` (Pre-release, FEX recovery preview).
+- **Phases 1–5 (`0.4.1` on `main`):** Source complete (`TortoiseCore`, `tortoise` CLI, `TortoiseApp` SwiftUI app, packaging scripts, and GitHub Actions macOS DMG release workflow). Releases: `v0.4.1` (stable, FEX), `v0.1.1` (Rosetta 2 baseline), `v0.2.0` (Pre-release, FEX preview), `v0.2.1` (Pre-release, FEX recovery preview).
 - **Phase 6 (Pending):** First `swift test`, UI verification, and clean Turtle WoW `1.18.1-7272` launch testing on Apple Silicon (MacBook Air M4).
 
 See [ROADMAP.md](ROADMAP.md), [TASKS.md](TASKS.md), [CHANGELOG.md](CHANGELOG.md), and [docs/CLIENT_COMPATIBILITY.md](docs/CLIENT_COMPATIBILITY.md) for details.

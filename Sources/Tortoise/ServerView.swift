@@ -5,6 +5,8 @@ import TortoiseCore
 struct ServerView: View {
     @Environment(LauncherModel.self) private var model
     @State private var editingProfile: ServerProfile?
+    @State private var confirmApply = false
+    @State private var confirmRestore = false
     @State private var showingAddSheet = false
 
     private var isMutatingBusy: Bool {
@@ -28,6 +30,15 @@ struct ServerView: View {
             .scrollContentBackground(.hidden)
         }
         .navigationTitle("Server")
+        .confirmationDialog("Apply the selected server to both realm files?", isPresented: $confirmApply, titleVisibility: .visible) {
+            Button("Apply and Keep Patchlists") { model.applySelectedServerRealmlist() }
+            Button("Apply and Clear Patchlists", role: .destructive) { model.applySelectedServerRealmlist(clearPatchlists: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Originals are backed up once. Clearing patchlists may disable client updates. Only clear them if you recognize an unwanted override.") }
+        .confirmationDialog("Restore the original realm and configuration files?", isPresented: $confirmRestore, titleVisibility: .visible) {
+            Button("Restore Originals", role: .destructive) { model.restoreOriginalRealmlist() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("This replaces current settings with the first saved originals, including graphics settings.") }
         .sheet(isPresented: $showingAddSheet) {
             ServerEditorSheet(
                 existing: nil,
@@ -154,7 +165,7 @@ struct ServerView: View {
                     }
                     LabeledContent("patchlist directives") {
                         Text(patchlistSummary(audit))
-                            .foregroundStyle(hasPatchlists(audit) ? Theme.warning : Theme.good)
+                            .foregroundStyle(audit.hasOctoOverride ? Theme.warning : Theme.text)
                     }
                     LabeledContent("OctoWoW override check") {
                         Text(audit.hasOctoOverride ? "Detected (blocked by policy)" : "Clean")
@@ -174,11 +185,11 @@ struct ServerView: View {
                 HStack(spacing: 10) {
                     Spacer()
                     Button("Restore Originals") {
-                        model.restoreOriginalRealmlist()
+                        confirmRestore = true
                     }
                     .disabled(isMutatingBusy)
                     Button("Apply to Client") {
-                        model.applySelectedServerRealmlist()
+                        confirmApply = true
                     }
                     .buttonStyle(.glassProminent)
                     .disabled(model.selectedServer == nil || isMutatingBusy)

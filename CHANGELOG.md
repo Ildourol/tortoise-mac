@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.1]
+
+- Preserve patchlists on Play, confirm server repairs and validate original backups.
+- Check DLL conflicts before VanillaFixes launches and report local executable changes separately from publisher verification.
+- Make client actions adaptive, confirm copy destinations and offer optional startup checks for stable releases.
+
 ## [0.4.0]
 
 - Show inspection warnings on Play and Diagnostics. Add four graphics presets and frame budget summaries. Reuse client inspections and avoid a full executable copy when parsing PE metadata.

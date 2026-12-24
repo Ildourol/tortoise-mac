@@ -11,7 +11,8 @@ struct ModsView: View {
     }
 
     private static let referenceMods: [ReferenceMod] = [
-        ReferenceMod(id: "unitxp-sp3", name: "UnitXP SP3", summary: "Extended combat, camera, and targeting helpers via DLL injection."),
+        ReferenceMod(id: "transmogfix", name: "transmogfix", summary: "Transmog helper. Filename alone cannot identify its publisher."),
+        ReferenceMod(id: "unitxp_sp3", name: "UnitXP SP3", summary: "Extended combat, camera, and targeting helpers via DLL injection."),
         ReferenceMod(id: "vanillahelpers", name: "VanillaHelpers", summary: "Memory and texture-limit helpers (incompatible with FEX)."),
         ReferenceMod(id: "wow_turbo", name: "wow_turbo", summary: "Frame-pacing and client performance DLL mod."),
         ReferenceMod(id: "libsiliconpatch", name: "libSiliconPatch", summary: "Apple Silicon Wine compatibility patch DLL."),
@@ -46,6 +47,8 @@ struct ModsView: View {
                         if let folder = model.clientFolder { ManagedMods(folder: folder).id(folder) }
                         if let report = model.inspection {
                             Section {
+                                statusRow("WoW.exe", value: report.executableBaseline)
+                                statusRow("Next launch", value: model.useVanillaFixesIfPresent && report.hasVanillaFixes ? "VanillaFixes.exe" : "WoW.exe")
                                 statusRow("VanillaFixes.exe", value: report.hasVanillaFixes ? "Present" : "Not present (clean Turtle WoW 1.18.1)")
                                 statusRow("d3d9.dll", value: report.hasD3D9 ? "Present" : "Not present (builtin MTLd3D)")
                                 statusRow(
@@ -92,7 +95,7 @@ struct ModsView: View {
                                             .foregroundStyle(.secondary)
                                     }
                                     Spacer(minLength: 12)
-                                    Text("Unverified on Turtle 1.18.1 — Off by default")
+                                    Text(model.inspection?.modStatus(mod.id) ?? "Awaiting inspection")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(Theme.warning)
                                         .padding(.horizontal, 8)
@@ -104,7 +107,7 @@ struct ModsView: View {
                         } header: {
                             PanelTitle("Other client mods")
                         } footer: {
-                            Text("These entries are informational. No files are installed for them.")
+                            Text("Checks the game folder, mods folder and dlls.txt. Listed means configured, not confirmed loaded.")
                         }
                     }
                     .formStyle(.grouped)

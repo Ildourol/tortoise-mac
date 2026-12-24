@@ -54,7 +54,7 @@ struct ServerAndRealmlistTests {
         _ = try TestSupport.writeFile("WTF/Config.wtf", content: Data(originalCfg.utf8), in: root)
 
         let p1 = ServerProfile(name: "First", host: "first.example.invalid", clientDirectory: root)
-        let r1 = try RealmlistManager.apply(p1, to: root)
+        let r1 = try RealmlistManager.apply(p1, to: root, clearPatchlists: true)
         #expect(r1.backedUpOriginalRealmlist)
         #expect(r1.backedUpOriginalConfig)
         #expect(r1.updatedRealmlist)
@@ -162,7 +162,7 @@ func realmlistTabsLatin1AndPatchlistAudit() throws {
     #expect(preAudit.hasOctoOverride)
 
     let profile = ServerProfile(name: "Custom", host: "custom.example.invalid", clientDirectory: root)
-    let result = try RealmlistManager.apply(profile, to: root)
+    let result = try RealmlistManager.apply(profile, to: root, clearPatchlists: true)
     #expect(result.commentedOutPatchlists == ["SET\tPatchList\tpatch.octowow.st"])
 
     let rlAfter = try String(contentsOf: root.appending(path: "realmlist.wtf"), encoding: .isoLatin1)
@@ -172,12 +172,13 @@ func realmlistTabsLatin1AndPatchlistAudit() throws {
     let applied = try RealmlistManager.audit(in: root, expectedProfile: profile)
     #expect(applied.matchesProfile == true)
     #expect(applied.configPatchlistValue == "")
-    // A subsequently reintroduced override must invalidate the audit.
+    // A separate patch host remains visible without changing the realm match.
     try ConfigWtf.set("patchlist", to: "other.example.invalid", in: root)
     let midAudit = try RealmlistManager.audit(in: root, expectedProfile: profile)
-    #expect(midAudit.matchesProfile == false)
+    #expect(midAudit.matchesProfile == true)
+    #expect(midAudit.configPatchlistValue == "other.example.invalid")
 
-    // Clearing Config.wtf patchlist -> matchesProfile becomes true
+    // Removing the patchlist also preserves the realm match.
     _ = try ConfigWtf.set("patchlist", to: "", in: root)
     let cleanAudit = try RealmlistManager.audit(in: root, expectedProfile: profile)
     #expect(cleanAudit.matchesProfile == true)
@@ -198,10 +199,43 @@ func profileCorrectsDuplicateOverrides() throws {
     #expect(before.patchlistDirectives == ["set patchlist old.example.invalid"])
     #expect(before.configRealmListValue == "other.invalid")
     #expect(ConfigWtf.allValues(in: root).count == 2)
-    _ = try RealmlistManager.apply(profile, to: root)
+    _ = try RealmlistManager.apply(profile, to: root, clearPatchlists: true)
     let after = try RealmlistManager.audit(in: root, expectedProfile: profile)
     #expect(after.matchesProfile == true)
     #expect(try Data(contentsOf: realm).starts(with: "\u{FEFF}; disabled-by-tortoise: ".utf8))
     let expected = comment + Data("SET realmList \"custom.example.invalid\"\r\nSET realmList \"custom.example.invalid\"\r\nSET patchlist \"\"\r\nSET patchlist \"\"".utf8)
     #expect(try Data(contentsOf: config) == expected)
+}
+
+@Test("Normal launches preserve patch hosts and explicit repairs back up both files")
+func preservePatchHosts() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try TestSupport.makeSyntheticClient(in: root, realmlist: "set realmlist example.invalid\r\nset patchlist updates.example.invalid\r\n")
+    try ConfigWtf.set("patchlist", to: "updates.example.invalid", in: root)
+    let profile = ServerProfile(name: "Server", host: "server.example.invalid", clientDirectory: root)
+    let launcher = GameLauncher(paths: LauncherPaths(root: root))
+    _ = try launcher.prepareClient(root, options: LaunchOptions(serverProfile: profile))
+    let result = try RealmlistManager.audit(in: root, expectedProfile: profile)
+    #expect(result.matchesProfile == true)
+    #expect(result.patchlistDirectives == ["set patchlist updates.example.invalid"])
+    #expect(result.configPatchlistValue == "updates.example.invalid")
+    _ = try RealmlistManager.apply(profile, to: root, clearPatchlists: true)
+    #expect(try RealmlistManager.audit(in: root).patchlistDirectives.isEmpty)
+    #expect(try RealmlistManager.restoreOriginalBackups(in: root))
+    #expect(ConfigWtf.value(of: "patchlist", in: root) == "updates.example.invalid")
+    try ConfigWtf.set("patchlist", to: "patch.octowow.st", in: root)
+    #expect(throws: RuntimeError.self) { _ = try launcher.prepareClient(root) }
+}
+
+@Test("Refuse to restore symlinked backups before writing either target")
+func rejectBackupLinks() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try TestSupport.makeSyntheticClient(in: root)
+    try RealmlistManager.ensureOriginalBackups(in: root)
+    let file = RealmlistManager.originalConfigBackupURL(in: root)
+    try FileManager.default.removeItem(at: file)
+    try FileManager.default.createSymbolicLink(at: file, withDestinationURL: root.appending(path: "WoW.exe"))
+    #expect(throws: SafeFSError.self) { _ = try RealmlistManager.restoreOriginalBackups(in: root) }
 }

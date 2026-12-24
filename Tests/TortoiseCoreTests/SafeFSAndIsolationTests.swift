@@ -138,3 +138,11 @@ struct SafeFSAndIsolationTests {
         }
     }
 }
+
+@Test("Update checks compare stable versions numerically and reject previews")
+func stableUpdates() throws {
+    #expect(try SelfUpdatePolicy.isNewer("v0.10.0", than: "0.9.9"))
+    #expect(try !SelfUpdatePolicy.isNewer("v0.4.0", than: "0.4.1"))
+    #expect(try !SelfUpdatePolicy.isNewer("v0.4.1", than: "0.4.1"))
+    #expect(throws: SelfUpdatePolicyError.self) { _ = try SelfUpdatePolicy.isNewer("v1.0.0-beta") }
+}

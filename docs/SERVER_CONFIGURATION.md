@@ -50,7 +50,7 @@ Supports multiple profiles (e.g., LAN server + remote server) and one active sel
 3. **Apply before launch**:
    - Validate no `octowow.st` / `play.octowow.st` / `dl.octowow.st` override exists in `realmlist.wtf` or `WTF/Config.wtf`.
    - Write target `set realmlist` line atomically (preserving CRLF if present).
-   - Comment out or warn on any `set patchlist` line pointing to an external/OctoWoW server (never silently leave an external patchlist active).
+   - Preserve patchlists during ordinary profile changes. Server → Apply to Client offers an explicit backed-up cleanup. Block active OctoWoW overrides before launch. The legacy setPatchlist field does not authorize removal.
 4. **Restore button**: One-click restore of `<Client>/<state-dir>/backups/realmlist.wtf.original` (and optional `Config.wtf` backup).
 5. **External mutation guard**: Before every launch, re-check `realmlist.wtf` against the selected `ServerProfile`. If modified externally, warn and offer to re-apply or keep.
 

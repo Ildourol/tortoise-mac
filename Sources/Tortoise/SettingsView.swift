@@ -8,6 +8,15 @@ struct SettingsView: View {
     @State private var confirmUninstall = false
     @State private var maintenance: LauncherModel.Maintenance?
     @State private var checkingUpdate = false
+    @State private var confirmRegistration = false
+    @State private var pendingCopy: URL?
+
+    private func clientAction(_ title: String, _ symbol: String, _ hint: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }.help(hint)
+    }
 
     var body: some View {
         @Bindable var model = model
@@ -21,22 +30,23 @@ struct SettingsView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
-                    HStack(spacing: 8) {
-                        Button("Choose Folder…") { pickClientFolder() }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 10)], spacing: 10) {
+                        clientAction("Choose Folder…", "folder", "Use an existing client without copying it.") { pickClientFolder() }
                         if let folder = model.clientFolder {
-                            Button("Show in Finder") {
+                            clientAction("Show in Finder", "magnifyingglass", "Locate the selected folder.") {
                                 NSWorkspace.shared.activateFileViewerSelecting([folder])
                             }
-                            Button("Register In Place") {
-                                Task { await model.importInPlace() }
+                            clientAction("Register in Place", "doc.badge.plus", "Save a local file integrity baseline without copying the game.") {
+                                confirmRegistration = true
                             }
-                            Button("Copy Client…") { pickCopyDestination() }
-                            Button("Verify Integrity") {
+                            clientAction("Copy Client…", "doc.on.doc", "Copy to a separate empty folder and switch to it after verification.") { pickCopyDestination() }
+                            clientAction("Verify Integrity", "checkmark.shield", "Compare files with the saved local baseline.") {
                                 Task { await model.verifyClientIntegrity() }
                             }
                         }
-                        Button("Install from ZIP…") { pickZipAndDestination() }
+                        clientAction("Install from ZIP…", "archivebox", "Install a client archive you supply.") { pickZipAndDestination() }
                     }
+                    .buttonStyle(.glass)
                     .disabled(model.activity != .idle || model.gameIsRunning || model.addonBusy || model.patchBusy)
                 } header: {
                     PanelTitle("Client Installation")
@@ -70,6 +80,9 @@ struct SettingsView: View {
                     LabeledContent("Version", value: LauncherIdentity.version)
                     TextField("GitHub release feed URL (optional)", text: $model.releaseFeedURLString)
                         .textFieldStyle(.roundedBorder)
+                    Button("Use official GitHub releases") {
+                        model.releaseFeedURLString = LauncherIdentity.defaultReleaseFeed?.absoluteString ?? ""
+                    }
                     Toggle("Check for launcher updates automatically", isOn: $model.checkLauncherUpdates)
                         .disabled(model.releaseFeedURLString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     HStack(spacing: 8) {
@@ -82,6 +95,9 @@ struct SettingsView: View {
                         }
                         .disabled(checkingUpdate)
                         if let release = model.availableRelease {
+                            if release.isOfficialDMG {
+                                Link("Download DMG", destination: release.archiveURL)
+                            }
                             Link("Open Release \(release.tag)", destination: release.pageURL)
                         }
                     }
@@ -91,7 +107,7 @@ struct SettingsView: View {
                 } header: {
                     PanelTitle("Launcher Updates")
                 } footer: {
-                    Text("Launcher self-updates are completely separate from game client files and addons. Leave the feed URL blank to keep updates disabled.")
+                    Text("Optional checks run at startup. To install, quit Tortoise and drag the new app into Applications, then choose Replace. Game files stay in place.")
                 }
 
                 Section {
@@ -109,6 +125,17 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
         }
         .navigationTitle("Settings")
+        .confirmationDialog("Save the current files as the integrity baseline?", isPresented: $confirmRegistration, titleVisibility: .visible) {
+            Button("Register in Place") { Task { await model.importInPlace() } }
+        } message: { Text("This replaces the previous local baseline. It does not verify the publisher.") }
+        .alert("Copy and switch client?", isPresented: Binding(
+            get: { pendingCopy != nil }, set: { if !$0 { pendingCopy = nil } }
+        ), presenting: pendingCopy) { destination in
+            Button("Copy") { Task { await model.copyClient(to: destination) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { destination in
+            Text("From \(model.clientFolder?.path(percentEncoded: false) ?? "")\nTo \(destination.path(percentEncoded: false))\nThe original stays in place. Tortoise will use the verified copy.")
+        }
         .alert(maintenance?.rawValue ?? "Maintenance", isPresented: Binding(
             get: { maintenance != nil }, set: { if !$0 { maintenance = nil } }
         ), presenting: maintenance) { action in
@@ -152,9 +179,10 @@ struct SettingsView: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        panel.prompt = "Copy Here"
+        panel.message = "Select or create an empty destination outside your current client folder."
+        panel.prompt = "Choose Destination"
         if panel.runModal() == .OK, let url = panel.url {
-            Task { await model.copyClient(to: url) }
+            pendingCopy = url
         }
     }
 

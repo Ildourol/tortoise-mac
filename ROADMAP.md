@@ -6,6 +6,8 @@ Phased plan for building the standalone, open-source macOS launcher based on Oct
 
 ## Phase Overview
 
+0.4.1 adds confirmed server repairs and local import comparisons. Additional verified profiles require independently sourced client hashes.
+
 0.4.0 adds graphics presets and target frame times. Measure actual performance with the HUD on physical Macs.
 
 Display tuning now includes model-based recommendations. Physical mouse and frame pacing measurements remain pending.

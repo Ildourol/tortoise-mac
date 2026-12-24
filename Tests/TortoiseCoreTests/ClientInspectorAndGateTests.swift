@@ -48,3 +48,40 @@ struct ClientInspectorAndGateTests {
         #expect(!report.binaryPatchesAllowed)
     }
 }
+
+@Test("A local baseline identifies changed files without conferring publisher trust")
+func baselineStatus() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try TestSupport.makeSyntheticClient(in: root)
+    _ = try TestSupport.writeFile("transmogfix.dll", content: Data([1]), in: root)
+    _ = try ClientImporter.importInPlace(sourceFolder: root)
+    let report = try ClientInspector.inspect(clientRoot: root)
+    #expect(report.executableBaseline == "Matches local import")
+    #expect(!report.binaryPatchesAllowed)
+    #expect(report.modStatus("transmogfix") == "Present · not listed")
+    #expect(!report.warnings.contains { $0.contains("transmogfix") })
+    let exe = root.appending(path: "WoW.exe")
+    var bytes = try Data(contentsOf: exe)
+    bytes.append(42)
+    try bytes.write(to: exe)
+    #expect(try ClientInspector.inspect(clientRoot: root).executableBaseline == "Changed since import")
+}
+
+@Test("DLL conflicts are checked again before launch and before changing client files")
+func conflictPreflight() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try TestSupport.makeSyntheticClient(in: root)
+    _ = try TestSupport.writeFile("VanillaFixes.exe", content: Data([1]), in: root)
+    _ = try TestSupport.writeFile("dlls.txt", content: Data("mods/libSiliconPatch.dll\r\nNampower.dll ; test\r\n".utf8), in: root)
+    let report = try ClientInspector.inspect(clientRoot: root)
+    #expect(report.warnings.contains { $0.contains("conflicts") })
+    #expect(ClientInspector.conflicts(in: ["x.dll", "mods/X"]).count == 1)
+    #expect(ClientInspector.conflicts(in: ["unitxp_sp3.dll", "mods/wow_turbo.dll"]).count == 1)
+    let launcher = GameLauncher(paths: LauncherPaths(root: root))
+    #expect(throws: RuntimeError.self) {
+        _ = try launcher.prepareClient(root, options: LaunchOptions(useVanillaFixesIfPresent: true))
+    }
+    #expect(try launcher.prepareClient(root).executable == "WoW.exe")
+}

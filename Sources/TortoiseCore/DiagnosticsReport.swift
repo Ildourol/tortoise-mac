@@ -24,6 +24,7 @@ public struct DiagnosticsSnapshot: Sendable, Equatable {
             if let report = cached ?? (try? ClientInspector.inspect(clientRoot: clientRoot)) {
                 summary = [
                     "WoW.exe SHA-256: \(report.exeInfo.sha256) (\(report.exeInfo.fileSize) B)",
+                    "Executable baseline: \(report.executableBaseline)",
                     "Build strings: \(report.buildStringAt0x437C04 ?? "n/a") / \(report.buildNumberAt0x437BFC ?? "n/a")",
                     "Data MPQs: \(report.dataArchives.count) | VanillaFixes: \(report.hasVanillaFixes) | d3d9.dll: \(report.hasD3D9)",
                     "Binary patches allowed: \(report.binaryPatchesAllowed)",

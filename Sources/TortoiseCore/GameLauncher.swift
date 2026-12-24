@@ -290,6 +290,22 @@ public struct GameLauncher: Sendable {
             notes.append("Unrecognized WoW.exe SHA-256; running unmodified with all binary patches disabled.")
         }
 
+        // Re-read the load list at launch, even if inspection is stale.
+        if options.useVanillaFixesIfPresent,
+           SafeFileInfo(lstatAt: try SafeFS.containedURL(for: "VanillaFixes.exe", in: root))?.isRegularFile == true {
+            let list = try SafeFS.containedURL(for: "dlls.txt", in: root)
+            if let info = SafeFileInfo(lstatAt: list) {
+                guard info.isRegularFile, info.size <= 1 << 20 else { throw CommunityError.unsafeList }
+                let data = try Data(contentsOf: list)
+                guard !data.contains(0), DllsTxt.parse(data).encode() == data else { throw CommunityError.unsafeList }
+                let issues = ClientInspector.conflicts(in: DllsTxt.parse(data).activeEntries)
+                if !issues.isEmpty { throw RuntimeError.toolFailed("VanillaFixes", issues.joined(separator: " ")) }
+            }
+        }
+        if !dryRun, try RealmlistManager.audit(in: root).hasOctoOverride {
+            throw RuntimeError.blockedOctoConfiguration("Review Server and apply a clean profile before Play.")
+        }
+
         // 2. Apply and verify server profile (realmlist.wtf + WTF/Config.wtf realmList) with backups.
         if !dryRun, let profile = options.serverProfile {
             let result = try RealmlistManager.apply(profile, to: root)
