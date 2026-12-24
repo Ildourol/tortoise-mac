@@ -47,7 +47,6 @@ struct AboutView: View {
                             creditRow("Wine", "LGPL-2.1-or-later — Windows compatibility layer")
                             creditRow("MoltenVK", "Apache-2.0 — Vulkan over Metal")
                             creditRow("MTLd3D & D9VK", "zlib — Direct3D 9 translation backends")
-                            creditRow("winerosetta & x87sidecar", "MIT — Rosetta 2 instruction & x87 acceleration")
                             creditRow("FEX", "MIT — Experimental arm64 x86 emulation")
                             creditRow("Cinzel Typeface", "SIL OFL 1.1 — Display typography")
                             creditRow("swift-argument-parser", "Apache-2.0 — CLI executable only")

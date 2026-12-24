@@ -217,3 +217,12 @@ public extension GameLauncher {
         return false
     }
 }
+
+public extension DisplayOptions {
+    /// Conservative defaults for first launch. Saved user settings always win.
+    static func recommended(memory: UInt64) -> Self {
+        memory <= 8 * 1024 * 1024 * 1024
+            ? Self(retina: .off, frameRateLimit: 60)
+            : Self(frameRateLimit: 60, limitOnBatteryOnly: true)
+    }
+}

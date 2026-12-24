@@ -13,10 +13,9 @@ struct DisplayView: View {
                 Section {
                     Picker("Renderer", selection: $model.renderer) {
                         Text("Automatic").tag(Renderer.automatic)
-                        Text("DXVK (D9VK over MoltenVK)").tag(Renderer.dxvk)
+                        Text("DXVK 3.1.1 + KosmicKrisp").tag(Renderer.dxvk)
                         Text("MTLd3D (Metal)").tag(Renderer.mtld3d)
                     }
-                    .disabled(model.runtime == .fex)
                     Picker("Colors", selection: $model.displayOptions.colors) {
                         Text("Accurate, like retail").tag(DisplayOptions.Colors.accurate)
                         Text("Vivid").tag(DisplayOptions.Colors.vivid)
@@ -24,10 +23,7 @@ struct DisplayView: View {
                 } header: {
                     PanelTitle("Graphics")
                 } footer: {
-                    Text((model.runtime == .fex
-                        ? "The experimental FEX runtime (Settings) always draws with MTLd3D."
-                        : "Automatic uses DXVK when a pinned D9VK d3d9.dll is present or deployed, otherwise MTLd3D.")
-                        + " Colors apply to MTLd3D: Accurate converts sRGB colors for your display; Vivid sends them as-is.")
+                    Text("Automatic uses Metal. DXVK installs a verified d3d9.dll into your game folder without replacing existing files. Select Metal to bypass it.")
                 }
 
                 Section {

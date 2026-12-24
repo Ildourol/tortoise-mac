@@ -44,41 +44,14 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Picker("Wine runtime", selection: $model.runtime) {
-                        Text("Rosetta 2 (Wine 11.13 r17)").tag(WineRuntime.rosetta)
-                        Text(model.hostCapabilities.fexSupported ? "FEX (Experimental, macOS 26.5+)" : "FEX (Requires macOS 26.5+)")
-                            .tag(WineRuntime.fex)
-                            .disabled(!model.hostCapabilities.fexSupported)
-                    }
-                    HStack(spacing: 8) {
-                        Button(model.wineRosettaInstalled ? "Re-verify Rosetta Wine" : "Install Rosetta Wine") {
-                            Task { await model.installRuntime(target: .rosetta, includeKit: false) }
-                        }
-                        Button("Install with Support Kit") {
-                            Task { await model.installRuntime(target: .rosetta, includeKit: true) }
-                        }
-                        if model.hostCapabilities.fexSupported {
-                            Button(model.wineFexInstalled ? "Re-verify FEX" : "Install FEX") {
-                                Task { await model.installRuntime(target: .fex, includeKit: false) }
-                            }
-                        }
-                    }
-                    .disabled(model.activity != .idle)
+                    Text("FEX · Apple Silicon · macOS 26.5 or later")
+                    Text(model.wineFexInstalled ? "Runtime installed" : "Play downloads and verifies the 199 MB runtime automatically.")
                     Toggle("Clear WDB cache before launch", isOn: $model.clearWDBBeforeLaunch)
                     Toggle("Use VanillaFixes.exe if present", isOn: $model.useVanillaFixesIfPresent)
-                    Picker("D9VK (d3d9.dll) policy", selection: $model.d9vkPolicy) {
-                        Text("None — leave client clean (MTLd3D)").tag(D9VKPolicy.none)
-                        Text("Use existing pinned D9VK").tag(D9VKPolicy.useExistingIfPinned)
-                        Text("Deploy pinned D9VK from kit").tag(D9VKPolicy.deployFromKit)
-                    }
-                    Picker("winerosetta.dll policy", selection: $model.wineRosettaPolicy) {
-                        Text("None — leave client clean").tag(WineRosettaPolicy.none)
-                        Text("Deploy to mods/ (Rosetta 2 only)").tag(WineRosettaPolicy.deployToMods)
-                    }
                 } header: {
                     PanelTitle("Runtime Selection")
                 } footer: {
-                    Text("Rosetta 2 is the default runtime on Apple Silicon macOS 15+. Experimental FEX requires macOS 26.5+ and always uses MTLd3D. All optional support files stay off by default for clean Turtle WoW 1.18.1-7272.")
+                    Text("FEX translates x86 and x87 instructions directly.")
                 }
 
                 Section {

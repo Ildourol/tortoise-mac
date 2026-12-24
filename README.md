@@ -10,7 +10,7 @@ Standalone, open-source Apple Silicon macOS launcher for running your own clean 
 - **Your client, your server:** Import an existing local client folder (read-only registration or verified copy, external SSD supported) or install from a user-supplied ZIP archive with Zip Slip, symlink, and zip-bomb pre-flight checks.
 - **Zero OctoWoW game coupling:** No OctoWoW client downloads, manifests, automatic game updates, executable replacements, `oldClientArchives` deletions (`patch-6.mpq` / `patch-7.mpq` collision eliminated), `OctoSite` hidden WebKit scraping, or Project Reforged default packs.
 - **Protected realmlist & server profiles:** Store local/LAN or remote server profiles (`servers.json`). Tortoise backs up original `realmlist.wtf` and `WTF/Config.wtf` before applying changes, updates both realm keys, comments out overriding `set patchlist` lines, and blocks `octowow.st` redirects.
-- **Clean-vanilla Apple Silicon runtime:** Pinned HTTPS downloads from WoWSilicon (`wine-runtime-r17` under Rosetta 2 default, experimental `wine-fex-r18` on macOS 26.5+). Launches unmodified `WoW.exe` directly with MTLd3D by default; `VanillaFixes.exe`, D9VK `d3d9.dll`, and `winerosetta.dll` are strictly opt-in. Includes Retina, window mode, MTLd3D color space, battery-aware FPS cap, and Metal performance HUD controls.
+- Apple Silicon FEX with Metal by default and optional DXVK 3.1.1 over KosmicKrisp.
 - **Decoupled addon management:** Browse/search custom JSON catalogs (`addon-repos.json`, HTTPS or local `file://`), install/update/remove addons via shallow HTTPS git clones without ever running `git` inside addon folders, manage favorites, and parse multi-interface `.toc` headers with bounded reads.
 - **Optional custom MPQ `PatchManager`:** Starts empty (zero optional MPQs installed by default). Protects base client archives, validates MPQ headers + SHA-256 checksums, detects conflicts, supports enable/disable, Trash removal with backups, rollback, and opt-in HTTPS-only custom patch repositories.
 - **Diagnostics & safety:** Zero-network redacted diagnostics export (usernames, emails, IPv4 addresses, tokens, and account/password entries stripped), strict `lstat` symlink containment, SHA-256-keyed staging, and clean launcher uninstall that always preserves your game client.
@@ -34,11 +34,8 @@ Pre-built Apple Silicon binaries are built automatically by GitHub Actions on `m
 
 ## Requirements
 
-- **Mac:** Apple Silicon (M1/M2/M3/M4+) running **macOS 15.0+** (experimental FEX runtime requires **macOS 26.5+**).
-- **Rosetta 2** (for default Wine r17 runtime):
-  ```bash
-  softwareupdate --install-rosetta --agree-to-license
-  ```
+- Apple Silicon, macOS 26.5 or later. Select a clean game folder with a configured realmlist and press Play. First play automatically downloads the pinned WoWSilicon preview (199 MB). No Rosetta required. Older systems should use v0.1.1.
+- Display → DXVK adds a verified d3d9.dll to the selected folder. Use a copy. Existing DLLs are never replaced. Metal bypasses the file. Enable the Metal HUD for frame statistics.
 - **Optional (for git-based addons):** Xcode Command Line Tools (`xcode-select --install`).
 - **Build from source:** Xcode 16+ / Swift 6.0.
 

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public enum Renderer: String, Codable, Sendable, CaseIterable {
@@ -133,7 +134,7 @@ public struct GameLauncher: Sendable {
     public var paths: LauncherPaths
     public var runtime: WineRuntime
 
-    public init(paths: LauncherPaths = LauncherPaths(), runtime: WineRuntime = .rosetta) {
+    public init(paths: LauncherPaths = LauncherPaths(), runtime: WineRuntime = .fex) {
         self.paths = paths
         self.runtime = runtime
     }
@@ -301,17 +302,30 @@ public struct GameLauncher: Sendable {
             notes.append("VanillaFixes.exe is not present; launching clean WoW.exe directly.")
         }
 
-        // 5. FEX branch: MTLd3D only, never deploy winerosetta.dll or D9VK.
+        // Only explicit DXVK selection can add a DLL to the client.
         if runtime == .fex {
             if options.renderer == .dxvk {
-                notes.append("Under FEX, graphics use builtin MTLd3D (no MoltenVK/D9VK).")
+                let target = try SafeFS.containedURL(for: "d3d9.dll", in: root)
+                if SafeFileInfo(lstatAt: target) == nil {
+                    let source = try SafeFS.containedURL(for: "dxvk32.dll", in: wineDirectory)
+                    let data = try Data(contentsOf: source)
+                    guard data.count == 20_064_716, SHA256.hash(data: data).hexString == RuntimeInstaller.dxvkHash else {
+                        throw RuntimeError.checksumMismatch("DXVK 3.1.1")
+                    }
+                    try data.write(to: target, options: .withoutOverwriting)
+                }
+                guard SafeFileInfo(lstatAt: target)?.isRegularFile == true,
+                      try SafeFS.sha256(ofFileAt: target) == RuntimeInstaller.dxvkHash else {
+                    throw RuntimeError.toolFailed("DXVK", "Existing d3d9.dll left untouched. Select Metal in Display.")
+                }
+                notes.append("DXVK 3.1.1 · KosmicKrisp")
             }
             if options.wineRosettaPolicy == .deployToMods {
                 notes.append("winerosetta.dll is skipped under FEX.")
             }
             return PreparedClient(
                 executable: "WoW.exe",
-                renderer: .mtld3d,
+                renderer: options.renderer == .dxvk ? .dxvk : .mtld3d,
                 viaVanillaFixes: viaVanillaFixes,
                 exeSignature: signature,
                 notes: notes,
@@ -492,7 +506,15 @@ public struct GameLauncher: Sendable {
             environment["VK_DRIVER_FILES"] = wineDirectory
                 .appending(path: "lib/vulkan/icd.d/MoltenVK_icd.json", directoryHint: .notDirectory)
                 .path(percentEncoded: false)
-            environment["DXVK_ASYNC"] = "1"
+            if runtime == .fex {
+                environment["VK_DRIVER_FILES"] = wineDirectory.appending(path: "lib/vulkan/icd.d/KosmicKrisp_icd.json").path(percentEncoded: false)
+                let cache = paths.wineHomeDirectory.path(percentEncoded: false)
+                environment["DXVK_SHADER_CACHE_PATH"] = cache
+                environment["DXVK_PIPELINE_STATE_CACHE_PATH"] = cache
+                environment["DXVK_CONFIG"] = "d3d9.maxFrameLatency = 1; d3d9.enlargeHardwareCursor = " + (display.retina == .off ? "False" : "True")
+            } else {
+                environment["DXVK_ASYNC"] = "1"
+            }
             if frameRateLimit > 0 { environment["DXVK_FRAME_RATE"] = "\(frameRateLimit)" }
         case .mtld3d:
             environment["WINEDLLOVERRIDES"] = "d3d9=b"

@@ -84,3 +84,7 @@ Record of significant architectural decisions, context, consequences, and open d
 | `DEC-03` | Private local server test target confirmed (`<loopback>`, stored only in local `servers.json`, never hardcoded as a default in source) | Resolved |
 | `DEC-04` | Clean Turtle WoW `1.18.1-7272-Hotfix-2026-04-12` client inspected read-only; full fingerprint recorded in [CLIENT_COMPATIBILITY.md](CLIENT_COMPATIBILITY.md) | Resolved |
 | `DEC-05` | Test hardware = **MacBook Air M4** (after build is ready) | Resolved |
+
+## 0.2.0 FEX preview (supersedes earlier runtime defaults)
+
+FEX only on Apple Silicon macOS 26.5+. Download the existing pinned WoWSilicon Preview3.3.0 ZIP directly on first Play. No runtime redistribution. Default Metal. Opt-in DXVK 3.1.1 (zlib, dxvk-kosmickrisp/d3d9.dll, 20064716 bytes, SHA-256 2a8f5f76a0332665623c96bef0669f5a8ca2de55297f76cf0fcb00951f1ddfab) uses the included KosmicKrisp driver. Existing client DLLs are preserved.

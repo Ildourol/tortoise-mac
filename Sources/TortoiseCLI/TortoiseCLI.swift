@@ -278,15 +278,15 @@ struct RuntimeCommand: AsyncParsableCommand {
     struct Install: AsyncParsableCommand {
         static let configuration = CommandConfiguration(commandName: "install", abstract: "Download and SHA-256-verify a pinned WoWSilicon Wine runtime.")
 
-        @Option(name: .long, help: "Runtime: rosetta or fex (experimental, macOS 26.5+).")
-        var runtime: String = "rosetta"
+        @Option(name: .long, help: "Runtime: fex (experimental, macOS 26.5+).")
+        var runtime: String = "fex"
 
         @Flag(name: .long, help: "Also download/extract optional WoWSilicon 3.2.2 kit (x87sidecar, winerosetta.dll, D9VK d3d9.dll).")
         var withKit = false
 
         mutating func run() async throws {
-            guard let selected = WineRuntime(rawValue: runtime.lowercased()) else {
-                throw ValidationError("Invalid --runtime value '\(runtime)'. Use 'rosetta' or 'fex'.")
+            guard let selected = WineRuntime(rawValue: runtime.lowercased()), selected == .fex else {
+                throw ValidationError("Invalid --runtime value '\(runtime)'. Use fex..")
             }
             try RuntimeInstaller.validateHost(for: selected)
             let installer = RuntimeInstaller()
@@ -308,7 +308,7 @@ struct RuntimeCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(commandName: "plan", abstract: "Dry-run print the launch plan for a clean client without launching Wine.")
 
         @Argument var client: String
-        @Option(name: .long) var runtime: String = "rosetta"
+        @Option(name: .long) var runtime: String = "fex"
         @Option(name: .long) var renderer: String = "automatic"
         @Option(name: .long) var d9vk: String = "none"
         @Option(name: .long) var winerosetta: String = "none"
@@ -318,7 +318,7 @@ struct RuntimeCommand: AsyncParsableCommand {
         @Flag(name: .long) var battery = false
 
         mutating func run() throws {
-            guard let selectedRuntime = WineRuntime(rawValue: runtime.lowercased()) else {
+            guard let selectedRuntime = WineRuntime(rawValue: runtime.lowercased()), selectedRuntime == .fex else {
                 throw ValidationError("Invalid --runtime '\(runtime)'.")
             }
             guard let selectedRenderer = Renderer(rawValue: renderer.lowercased()) else {
@@ -367,7 +367,7 @@ struct LaunchCommand: AsyncParsableCommand {
     @Option(name: .long) var host: String?
     @Option(name: .long) var port: Int?
     @Option(name: .long) var serverName: String = "Local Server"
-    @Option(name: .long) var runtime: String = "rosetta"
+    @Option(name: .long) var runtime: String = "fex"
     @Option(name: .long) var renderer: String = "automatic"
     @Option(name: .long) var d9vk: String = "none"
     @Option(name: .long) var winerosetta: String = "none"
@@ -377,7 +377,7 @@ struct LaunchCommand: AsyncParsableCommand {
     @Flag(name: .long) var noClearWdb = false
 
     mutating func run() async throws {
-        guard let selectedRuntime = WineRuntime(rawValue: runtime.lowercased()) else {
+        guard let selectedRuntime = WineRuntime(rawValue: runtime.lowercased()), selectedRuntime == .fex else {
             throw ValidationError("Invalid --runtime '\(runtime)'.")
         }
         guard let selectedRenderer = Renderer(rawValue: renderer.lowercased()) else {

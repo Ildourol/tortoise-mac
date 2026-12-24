@@ -78,21 +78,10 @@ struct ModsView: View {
                             Toggle("Use VanillaFixes.exe if present", isOn: $model.useVanillaFixesIfPresent)
                                 .toggleStyle(.switch)
 
-                            Picker("D9VK (d3d9.dll)", selection: $model.d9vkPolicy) {
-                                Text("None — MTLd3D").tag(D9VKPolicy.none)
-                                Text("Use existing pinned D9VK").tag(D9VKPolicy.useExistingIfPinned)
-                                Text("Deploy pinned D9VK from kit").tag(D9VKPolicy.deployFromKit)
-                            }
-
-                            Picker("winerosetta.dll", selection: $model.wineRosettaPolicy) {
-                                Text("None — leave client untouched").tag(WineRosettaPolicy.none)
-                                Text("Deploy winerosetta.dll to mods/").tag(WineRosettaPolicy.deployToMods)
-                            }
-                            .disabled(model.runtime == .fex)
                         } header: {
                             PanelTitle("Opt-In Runtime Support")
                         } footer: {
-                            Text("All options default to leaving your client folder untouched. Deploying D9VK or winerosetta.dll uses SHA-256-verified binaries from Tortoise's runtime kit and backs up any replaced d3d9.dll.")
+                            Text("DXVK is optional in Display settings.")
                         }
 
                         Section {

@@ -129,3 +129,5 @@ Legend: `[x]` Done · `[ ]` Pending · `[!]` Blocked / Needs user input or Apple
 - [ ] **P6-W05** Add **custom `KEY=VALUE` env-var editor** (stripping protected keys) and **Wine bottle path safety guard** (reject `/`, `~`, system dirs).
 - [ ] **P6-W06** Add active folder R/W troubleshooting probes and local `os.OSSignposter` launch profiling.
 - [ ] **P6-W07** Evaluate `wowsilicon-audio.exe` device picker, `KosmicKrisp` (macOS 26+), and `libDllLdr.dll` on MacBook Air M4.
+## FEX preview
+- [ ] Verify first Play, DXVK, cursor size, Metal HUD and frame times on macOS 26.5+ without Rosetta.

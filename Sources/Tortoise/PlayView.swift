@@ -273,7 +273,7 @@ struct PlayView: View {
                             .font(.callout)
                             .foregroundStyle(Theme.textDim)
                     } else {
-                        Text("No server profile selected. Configure your server in the Server tab before playing.")
+                        Text("Using the client’s existing realmlist. Add a profile to change servers.")
                             .font(.callout)
                             .foregroundStyle(Theme.textDim)
                     }
@@ -403,7 +403,7 @@ struct PlayView: View {
         let ren: String
         switch model.renderer {
         case .automatic: ren = "Auto"
-        case .dxvk: ren = "D9VK"
+        case .dxvk: ren = "DXVK + KosmicKrisp"
         case .mtld3d: ren = "MTLd3D"
         }
         return "\(rt) · \(ren)"

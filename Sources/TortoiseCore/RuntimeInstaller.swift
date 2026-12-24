@@ -103,6 +103,7 @@ public struct RuntimeInstaller: Sendable {
     private var wineLoader: URL { wineDirectory.appending(path: "bin/wine", directoryHint: .notDirectory) }
     private var wineMarker: URL { wineDirectory.appending(path: ".sha256", directoryHint: .notDirectory) }
 
+    static let dxvkHash = "2a8f5f76a0332665623c96bef0669f5a8ca2de55297f76cf0fcb00951f1ddfab"
     private var fexDirectory: URL { paths.wineDirectory(for: .fex) }
     private var fexLoader: URL { fexDirectory.appending(path: "bin/wine", directoryHint: .notDirectory) }
     private var fexMarker: URL { fexDirectory.appending(path: ".sha256", directoryHint: .notDirectory) }
@@ -113,7 +114,7 @@ public struct RuntimeInstaller: Sendable {
     }
 
     public var fexInstalled: Bool {
-        SafeFileInfo(lstatAt: fexLoader) != nil
+        SafeFileInfo(lstatAt: fexLoader) != nil && SafeFileInfo(lstatAt: fexDirectory.appending(path: "dxvk32.dll"))?.isRegularFile == true
             && (try? String(contentsOf: fexMarker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) == fexRuntime.sha256
     }
 
@@ -207,15 +208,22 @@ public struct RuntimeInstaller: Sendable {
         let staging = paths.runtimeDirectory.appending(path: ".unpack-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: staging) }
+        let dll = "WoWSilicon_3.3.0_Preview.app/Contents/Resources/WoWSilicon-swift_WoWSiliconSwift.bundle/Contents/Resources/Patching/dxvk-kosmickrisp/d3d9.dll"
         let unzip = try await ToolRunner.run(
             URL(filePath: "/usr/bin/unzip"),
-            ["-q", archive.path(percentEncoded: false), "\(fexWineInZip)/*", "-d", staging.path(percentEncoded: false)],
+            ["-q", archive.path(percentEncoded: false), "\(fexWineInZip)/*", dll, "-d", staging.path(percentEncoded: false)],
             timeout: .seconds(600)
         )
         let unpacked = staging.appending(path: fexWineInZip, directoryHint: .isDirectory)
         guard unzip.succeeded, SafeFileInfo(lstatAt: unpacked.appending(path: "bin/wine")) != nil else {
             throw RuntimeError.toolFailed("Unpacking FEX runtime", unzip.output)
         }
+        let source = try SafeFS.containedURL(for: dll, in: staging)
+        guard SafeFileInfo(lstatAt: source)?.size == 20_064_716,
+              try SafeFS.sha256(ofFileAt: source) == Self.dxvkHash else {
+            throw RuntimeError.checksumMismatch("DXVK 3.1.1")
+        }
+        try FileManager.default.moveItem(at: source, to: unpacked.appending(path: "dxvk32.dll"))
         try replaceDirectoryAtomically(from: unpacked, to: fexDirectory)
         try Data(fexRuntime.sha256.utf8).write(to: fexMarker, options: .atomic)
         try? FileManager.default.removeItem(at: archive)

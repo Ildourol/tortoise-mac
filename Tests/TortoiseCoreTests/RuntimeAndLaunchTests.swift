@@ -134,7 +134,7 @@ struct RuntimeAndLaunchTests {
         #expect(FileManager.default.fileExists(atPath: RealmlistManager.originalConfigBackupURL(in: client).path(percentEncoded: false)))
     }
 
-    @Test("FEX forces MTLd3D and strips DYLD_FALLBACK_LIBRARY_PATH / X87_SIDECAR_PATH")
+    @Test("FEX defaults to MTLd3D and strips DYLD_FALLBACK_LIBRARY_PATH / X87_SIDECAR_PATH")
     func launchPlanEnvRosettaVsFEX() throws {
         let client = try TestSupport.makeTempDirectory()
         let home = try TestSupport.makeTempDirectory()
@@ -239,4 +239,25 @@ struct RuntimeAndLaunchTests {
         #expect(installer.downloadSize(runtime: .rosetta, includeKit: true) == PinnedDownload.wineRuntime.size + PinnedDownload.payloadDMG.size)
         #expect(installer.downloadSize(runtime: .fex) == PinnedDownload.fexRuntime.size)
     }
+}
+
+@Test("FEX uses KosmicKrisp without a Rosetta sidecar and preserves other DLLs")
+func fexGraphics() throws {
+    let dir = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try TestSupport.makeSyntheticClient(in: dir)
+    let launcher = GameLauncher(paths: LauncherPaths(root: dir))
+    let existing = try TestSupport.writeFile("d3d9.dll", content: Data([42]), in: dir)
+    #expect(throws: RuntimeError.self) {
+        try launcher.prepareClient(dir, options: LaunchOptions(renderer: .dxvk))
+    }
+    #expect(try Data(contentsOf: existing) == Data([42]))
+    let options = DisplayOptions.recommended(memory: 8 << 30)
+    #expect(options.frameRateLimit(onBattery: false) == 60)
+    #expect(DisplayOptions.recommended(memory: 16 << 30).frameRateLimit(onBattery: false) == 0)
+    let env = launcher.plan(for: dir, client: PreparedClient(renderer: .dxvk), x87: .none, metalHUD: true, display: options).environment
+    #expect(env["VK_DRIVER_FILES"]?.hasSuffix("KosmicKrisp_icd.json") == true)
+    #expect(env["DXVK_SHADER_CACHE_PATH"] != nil)
+    #expect(env["MTL_HUD_ENABLED"] == "1")
+    #expect(env["X87_SIDECAR_PATH"] == nil)
 }

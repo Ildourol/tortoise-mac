@@ -21,14 +21,12 @@ struct DiagnosticsView: View {
                     Section {
                         LabeledContent("Apple Silicon (arm64)", value: diag.capabilities.isAppleSilicon ? "Yes" : "No")
                         LabeledContent("macOS Version", value: diag.capabilities.macOSVersion)
-                        LabeledContent("Rosetta 2 Installed", value: diag.capabilities.rosettaInstalled ? "Yes" : "No")
                         LabeledContent("FEX Supported (26.5+)", value: diag.capabilities.fexSupported ? "Yes" : "No (Experimental unavailable)")
                     } header: {
                         PanelTitle("Host Capabilities")
                     }
 
                     Section {
-                        LabeledContent("Wine r17 (Rosetta 2)", value: diag.wineRosettaInstalled ? (diag.rosettaPrefixReady ? "Installed · Prefix ready" : "Installed · Prefix not initialized") : "Not installed")
                         LabeledContent("Wine r18 (FEX, Experimental)", value: diag.wineFexInstalled ? (diag.fexPrefixReady ? "Installed · Prefix ready" : "Installed · Prefix not initialized") : "Not installed")
                         LabeledContent("Optional Kit Files", value: diag.installedKitFiles.isEmpty ? "None" : diag.installedKitFiles.joined(separator: ", "))
                     } header: {

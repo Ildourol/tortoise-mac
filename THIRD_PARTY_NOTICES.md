@@ -76,3 +76,7 @@ None of these are bundled in the repository or enabled by default for Turtle WoW
 - **Tentacle**: `https://gitea.com/lebron/tentacle` (MIT) — OctoWoW distribution format & Octo 1.18.1 build `7272` executable patch offsets.
 - **matasarei/wow-launcher**: `https://github.com/matasarei/wow-launcher` (MIT) — macOS game launch recipe.
 - **OctoWoW/OctoLauncher**: `https://octowow.st/git/OctoWoW/OctoLauncher` (MIT) — Octo forum news feed and legacy archive metadata (removed/disabled for game services in this project).
+
+## 0.2.0 FEX preview (supersedes earlier runtime defaults)
+
+FEX only on Apple Silicon macOS 26.5+. Download the existing pinned WoWSilicon Preview3.3.0 ZIP directly on first Play. No runtime redistribution. Default Metal. Opt-in DXVK 3.1.1 (zlib, dxvk-kosmickrisp/d3d9.dll, 20064716 bytes, SHA-256 2a8f5f76a0332665623c96bef0669f5a8ca2de55297f76cf0fcb00951f1ddfab) uses the included KosmicKrisp driver. Existing client DLLs are preserved.

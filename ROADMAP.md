@@ -82,3 +82,5 @@ Phased plan for building the standalone, open-source macOS launcher based on Oct
 - Test addon install/update/remove/favorites/custom repos and custom MPQ enable/disable/conflict/rollback.
 - Confirm external services cannot mutate `WoW.exe`, `Data/`, `realmlist.wtf`, or custom patches.
 - Benchmark and document verified performance results (never extrapolate unmeasured FPS claims).
+## FEX preview
+Test gameplay on Apple Silicon before promoting 0.2.0 to stable.

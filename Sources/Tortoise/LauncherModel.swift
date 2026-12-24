@@ -83,9 +83,7 @@ final class LauncherModel {
 
     // MARK: - Runtime & Display
 
-    var runtime: WineRuntime {
-        didSet { defaults.set(runtime.rawValue, forKey: Keys.runtime) }
-    }
+    let runtime: WineRuntime = .fex
     var renderer: Renderer {
         didSet { defaults.set(renderer.rawValue, forKey: Keys.renderer) }
     }
@@ -179,16 +177,14 @@ final class LauncherModel {
         self.clientFolder = defaults.string(forKey: Keys.clientFolder).map { URL(filePath: $0, directoryHint: .isDirectory) }
         self.selectedServerID = defaults.string(forKey: Keys.selectedServerID).flatMap(UUID.init(uuidString:))
 
-        let savedRuntime = defaults.string(forKey: Keys.runtime).flatMap(WineRuntime.init(rawValue:)) ?? .rosetta
-        self.runtime = (savedRuntime == .fex && !WineRuntime.fexSupported) ? .rosetta : savedRuntime
         self.renderer = defaults.string(forKey: Keys.renderer).flatMap(Renderer.init(rawValue:)) ?? .automatic
-        self.d9vkPolicy = defaults.string(forKey: Keys.d9vkPolicy).flatMap(D9VKPolicy.init(rawValue:)) ?? .none
-        self.wineRosettaPolicy = defaults.string(forKey: Keys.wineRosettaPolicy).flatMap(WineRosettaPolicy.init(rawValue:)) ?? .none
+        self.d9vkPolicy = .none
+        self.wineRosettaPolicy = .none
         self.useVanillaFixesIfPresent = defaults.bool(forKey: Keys.useVanillaFixes)
         self.clearWDBBeforeLaunch = defaults.object(forKey: Keys.clearWDB) as? Bool ?? true
         self.metalHUD = defaults.bool(forKey: Keys.metalHUD)
         self.displayOptions = defaults.data(forKey: Keys.displayOptions)
-            .flatMap { try? JSONDecoder().decode(DisplayOptions.self, from: $0) } ?? DisplayOptions()
+            .flatMap { try? JSONDecoder().decode(DisplayOptions.self, from: $0) } ?? DisplayOptions.recommended(memory: ProcessInfo.processInfo.physicalMemory)
         self.favoriteAddons = defaults.data(forKey: Keys.favoriteAddons).map(FavoriteAddon.list(from:)) ?? []
         self.checkLauncherUpdates = defaults.bool(forKey: Keys.checkLauncherUpdates)
         self.releaseFeedURLString = defaults.string(forKey: Keys.releaseFeedURL) ?? ""
@@ -453,32 +449,6 @@ final class LauncherModel {
         installedKitFiles = installer.installedKitFiles().map(\.name)
     }
 
-    func installRuntime(target: WineRuntime, includeKit: Bool) async {
-        errorMessage = nil
-        activity = .preparing("Installing \(target.displayName)…")
-        do {
-            try RuntimeInstaller.validateHost(for: target)
-            let installer = RuntimeInstaller(paths: paths)
-            switch target {
-            case .rosetta:
-                try await installer.install(includeKit: includeKit) { [weak self] progress in
-                    Task { @MainActor in self?.runtimeProgress = progress }
-                }
-            case .fex:
-                try await installer.installFEX { [weak self] progress in
-                    Task { @MainActor in self?.runtimeProgress = progress }
-                }
-            }
-            runtimeProgress = nil
-            refreshRuntimeStatus()
-            notice = Notice(title: "Runtime ready", detail: "\(target.displayName) installed and SHA-256 verified.", revealURL: paths.runtimeDirectory, isError: false)
-        } catch {
-            runtimeProgress = nil
-            errorMessage = error.localizedDescription
-        }
-        activity = .idle
-    }
-
     func play() async {
         guard activity == .idle, let folder = clientFolder else { return }
         errorMessage = nil
@@ -486,17 +456,10 @@ final class LauncherModel {
         do {
             try RuntimeInstaller.validateHost(for: runtime)
             let installer = RuntimeInstaller(paths: paths)
-            let needsKit = (d9vkPolicy == .deployFromKit || wineRosettaPolicy == .deployToMods)
-            if !installer.isInstalled(runtime: runtime, requiringKit: runtime == .rosetta && needsKit) {
-                activity = .preparing("Downloading \(runtime.displayName)…")
-                if runtime == .rosetta {
-                    try await installer.install(includeKit: needsKit) { [weak self] progress in
-                        Task { @MainActor in self?.runtimeProgress = progress }
-                    }
-                } else {
-                    try await installer.installFEX { [weak self] progress in
-                        Task { @MainActor in self?.runtimeProgress = progress }
-                    }
+            if !installer.fexInstalled {
+                activity = .preparing("Downloading FEX…")
+                try await installer.installFEX { [weak self] progress in
+                    Task { @MainActor in self?.runtimeProgress = progress }
                 }
                 runtimeProgress = nil
                 refreshRuntimeStatus()

@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### 0.2.0 FEX preview
+- Automatic FEX installation on Play, Metal by default, optional verified DXVK with KosmicKrisp and memory-aware display defaults.
+
 ### Release build and archive safety
 - Use the Intel macOS runner by default to cross-compile arm64. Mount the DMG and extract the ZIP on macOS to validate signatures, executable permissions, version and binary contents.
 - Parse Windows line endings in client files and honor explicit CLI none choices for D9VK and WineRosetta.

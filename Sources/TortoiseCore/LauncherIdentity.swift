@@ -9,8 +9,8 @@ public enum LauncherIdentity {
     public static let appSupportFolderName = "Tortoise"
     public static let clientStateFolderName = ".tortoise"
     public static let envPrefix = "TORTOISE_"
-    public static let userAgent = "Tortoise/0.1"
-    public static let version = "0.1.1"
+    public static let userAgent = "Tortoise/0.2"
+    public static let version = "0.2.0"
 
     /// GitHub hosting platform & release repository (`DEC-02`).
     public static let hostingPlatform = "GitHub"
