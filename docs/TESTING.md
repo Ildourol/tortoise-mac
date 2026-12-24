@@ -4,20 +4,31 @@ Offline-first testing strategy, upstream test inventory, Phase 2–5 regression 
 
 ---
 
-## 1. Upstream Test Suite Inventory (`upstream/octomac/Tests/OctoCoreTests/`)
+## 1. Test Suite Inventory (`TortoiseCoreTests` @ `eff9980` & Upstream Reference)
 
-**Verified (source)**: 21 files using **Swift Testing** (`@Test`), **221 `@Test` functions total**, zero live network calls by default via in-process `StubServer` / `StubURLProtocol` (`TestSupport.swift`). **Zero UI tests** exist for `OctoMacLauncher`.
+### 1.1 Tortoise `0.3.0` Baseline (`Tests/TortoiseCoreTests/` @ `eff9980`)
+**Verified (source)**: **9 files, 66 `@Test` functions** using Swift Testing and offline `StubServer` / `StubURLProtocol` (`TestSupport.swift`):
 
-- **Generic / directly reusable test patterns**: `TestSupport.swift`, `BencodeTests.swift` (4), `AddonCheckoutTests.swift` (git data-only reader), `ManifestTests.swift` (8), `PieceVerifier`/verification tests, `SelfUpdateTests.swift` (adapt feed/branding), `ParallelSyncTests.swift`, `UpdaterTests.swift`.
-- **Heavily Octo-coupled tests (require fixture updates or gating)**:
-  - `LauncherTests.swift` (38 tests): `syntheticOctoExe` build 7272 offsets, `WoW_Octo.exe`, Octo mirror URLs.
-  - `ExeTweaksTests.swift` (11 tests): `syntheticOctoPE` Octo bytes; env-gated `OCTO_REAL_EXE`.
-  - `AnnouncementsTests.swift` (7 tests): Octo forum `octonews.php` JSON & `WKWebView` fixtures.
-  - `RealmStatusTests.swift`: Octo front-page DOM fixtures.
-  - `PatchesTests.swift`: Octo `patch-O.mpq` / Project Reforged fixtures.
-  - `AddonsTests.swift` (15), `AddonInfoTests.swift` (8), `FavoriteAddonsTests.swift` (5): `.octomaclauncher` path, Octo Gitea HTML fixture, `git.octowow.st` URL normalization.
-  - `ModReleasesTests.swift` (14): env-gated `OCTO_REAL_CLASSICAPI`, `OCTO_REAL_GITHUB`, `OCTO_REAL_NAMPOWER`.
-  - `ModsAndDisplayTests.swift`, `PlayersOwnTests.swift`, `LogBundleTests.swift` (5): Octo branding/paths.
+| File | `@Test` Count | Focus |
+|---|---|---|
+| `AddonsAndReposTests.swift` | 13 | Addon catalog, git checkout validation, `StarterAddon`, `CommunityMod`, `ClientTweak`, env-gated `liveCommunity` |
+| `ClientInspectorAndGateTests.swift` | 3 | PE32 inspection, SHA-256 build gate, unexpected file reporting |
+| `ImportAndZipTests.swift` | 6 | Local folder import, Zip Slip / symlink / zip-bomb preflight, `ZipInstaller` |
+| `MPQTests.swift` | 12 | Read-only MPQ v1 header/hash/block parsing and bounds checks |
+| `PatchManagerTests.swift` | 6 | Custom MPQ patch install, conflict detection, backup, rollback |
+| `RuntimeAndLaunchTests.swift` | 15 | FEX/Rosetta gating, `DisplayOptions.recommended`, `prepareClient(..., dryRun: true)`, env-gated `liveFEXSetup` |
+| `SafeFSAndIsolationTests.swift` | 7 | `SafeFS` containment, symlink rejection, `OctoIsolation` host/URL blocking |
+| `ServerAndRealmlistTests.swift` | 4 | `ServerProfile`, `RealmlistManager` backups/restore, `RealmSnapshot` |
+| `TestSupport.swift` | 0 | Shared offline `StubServer` / `StubURLProtocol` helpers |
+
+*(Additional offline regression tests may be added alongside this doc sync; the baseline above is pinned to `eff9980`.)*
+
+**Env-gated live tests** (disabled by default):
+- `TORTOISE_LIVE_COMMUNITY=1 swift test --filter liveCommunity` (`AddonsAndReposTests.swift:418`)
+- `TORTOISE_LIVE_FEX=1 swift test --filter liveFEXSetup` (`RuntimeAndLaunchTests.swift:298`)
+
+### 1.2 Upstream Reference (`upstream/octomac/Tests/OctoCoreTests/`, `248bb41`)
+21 files, **221 `@Test` functions** (Swift Testing, `StubServer` / `StubURLProtocol`), zero UI tests. Kept as a read-only reference for test patterns.
 
 ---
 
@@ -64,8 +75,8 @@ Manual hardware sign-off checklist:
 - [ ] Local LAN server login & gameplay + realmlist backup/restore.
 - [ ] Remote server login & gameplay.
 - [ ] Network monitor confirms **zero** connections to OctoWoW game endpoints during install, verify, launch, and play.
-- [ ] Rosetta 2 + Wine r17 + `x87sidecar` launch with MTLd3D (and D9VK if configured).
-- [ ] Experimental FEX + Wine r18 switch on macOS 26.5+ (separate `Prefix-FEX`, MTLd3D-only).
+- [ ] **FEX (`0.3.0` default on macOS 26.5+)**: Wine r18 + `Prefix-FEX` (`.tortoise-ready`) launch with Metal (`MTLd3D`) default and opt-in `DXVK 3.1.1 + KosmicKrisp` (`dxvk32.dll`, `fexRendererV2`). *(Note: `v0.1.1` remains the Rosetta 2 + Wine r17 + `x87sidecar` baseline for macOS 15–26.4.)*
+- [ ] **0.3.0 UI & Community flows**: `TweaksView` (`Config.wtf` allowlist), `CommunityMod` (`ManagedMods` opt-in install/enable/restore), `StarterAddon` (no-Git `codeload` install), `RealmSnapshot` (opt-in Play status button), and compact `PlayView` action bar.
 - [ ] Retina scaling, cursor scaling, fullscreen/windowed/maximized, Metal HUD, FPS limit, battery-only cap.
 - [ ] Addon browse, search, install, update, remove, favorites, and custom addon repo.
 - [ ] Custom MPQ import, enable/disable, conflict detection, and rollback.

@@ -17,7 +17,7 @@ This project is derived from **OctoMac** (`OctoMacLauncher 0.1.17`, commit `248b
 
 | Dependency | URL | Pinned Version / Revision | License | Scope |
 |---|---|---|---|---|
-| **swift-argument-parser** | `https://github.com/apple/swift-argument-parser` | `1.8.2` (`6a52f3251125d74daf04fcbd5e6f08a75d074382`) | Apache-2.0 *(verify license text in package checkout before release)* | CLI executable (`octo`) only. Core library and GUI app have zero third-party SwiftPM dependencies. |
+| **swift-argument-parser** | `https://github.com/apple/swift-argument-parser` | `1.8.2` (`6a52f3251125d74daf04fcbd5e6f08a75d074382`) | Apache-2.0 *(verify license text in package checkout before release)* | CLI executable (`tortoise`) only. Core library (`TortoiseCore`) and GUI app (`TortoiseApp`) have zero third-party SwiftPM dependencies. |
 
 > **Audit finding**: `swift-argument-parser` was absent from `upstream/octomac/THIRD-PARTY.md`. Verify and include its exact license file when distributing CLI binaries.
 
@@ -53,7 +53,7 @@ None of these are bundled in the repository or enabled by default for Turtle WoW
 | **ClassicAPI** (`ClassicAPI.dll`) | `https://github.com/brues-code/ClassicAPI/releases` | GPL-3.0 | Optional / unverified for Turtle WoW 1.18.1 |
 | **Lexara** (`lexara112.dll`) | `https://github.com/xnobus/lexara112/releases` | GPL-3.0 | Optional / unverified for Turtle WoW 1.18.1 |
 | **wow_turbo** (`mods/wow_turbo.dll`) | `https://github.com/athei/wow-mods/releases` | MIT | Disabled by default (targets Octo 2026-11-12 `WoW.exe` patch sites) |
-| **nampower** (`nampower.dll`) | `https://github.com/Emyrk/nampower/releases` | BSD-2-Clause | Optional / unverified for Turtle WoW 1.18.1 |
+| **nampower** (`nampower.dll`) | `https://github.com/Emyrk/nampower/releases` | See upstream repository license (no redistribution rights assumed) | Optional / unverified for Turtle WoW 1.18.1 |
 | **VanillaHelpers** (`VanillaHelpers.dll`) | `https://github.com/isfir/VanillaHelpers/releases` | LGPL-3.0 | Optional / unverified for Turtle WoW 1.18.1 |
 | **VanillaFixes** (`VanillaFixes.exe`) | Not fetched by upstream OctoMac (expects client copy) | Verify upstream license before referencing/bundling | Not bundled; user/client-supplied only |
 | **UnitXP SP3** (`UnitXP_SP3.dll`) | Not fetched by upstream OctoMac (no release feed) | Verify upstream license before referencing/bundling | Not bundled; unverified for Turtle WoW 1.18.1 |
@@ -79,7 +79,9 @@ None of these are bundled in the repository or enabled by default for Turtle WoW
 
 ## 0.2.0 FEX preview (supersedes earlier runtime defaults)
 
-FEX only on Apple Silicon macOS 26.5+. Download the existing pinned WoWSilicon Preview3.3.0 ZIP directly on first Play. No runtime redistribution. Default Metal. Opt-in DXVK 3.1.1 (zlib, dxvk-kosmickrisp/d3d9.dll, 20064716 bytes, SHA-256 2a8f5f76a0332665623c96bef0669f5a8ca2de55297f76cf0fcb00951f1ddfab) uses the included KosmicKrisp driver. Existing client DLLs are preserved.
+FEX only on Apple Silicon macOS 26.5+. Download the existing pinned WoWSilicon Preview3.3.0 ZIP directly on first Play. No runtime redistribution. Default Metal. Opt-in DXVK 3.1.1 (zlib, `dxvk-kosmickrisp/d3d9.dll`, 20064716 bytes, SHA-256 `2a8f5f76a0332665623c96bef0669f5a8ca2de55297f76cf0fcb00951f1ddfab`) uses the included KosmicKrisp driver. Existing client DLLs are preserved.
+
+- **KosmicKrisp** (`lib/external/libvulkan_kosmickrisp.dylib`, `lib/vulkan/icd.d/KosmicKrisp_icd.json`): Shipped inside the pinned WoWSilicon `Preview3.3.0` archive and SHA-256 verified by `RuntimeInstaller`. Refer to the upstream WoWSilicon repository and bundled driver license notices; Tortoise does not redistribute this archive.
 
 ## Community features in 0.3.0
 

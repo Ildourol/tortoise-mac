@@ -8,8 +8,9 @@ Role guide for the **Compatibility Agent**. Read [AGENTS.md](../AGENTS.md), [doc
 
 - Turtle WoW 1.18.1 executable inspection and build identity verification (`WoW.exe` PE32 headers, architecture, file size, SHA-256, version/build strings).
 - Audit and signature-gating of `OctoExe.swift`, `ExeTweaks.swift`, and any executable patching.
-- Audit and compatibility matrix for DLL mods (`VanillaFixes`, `nampower`, `UnitXP SP3`, `VanillaHelpers`, `wow_turbo`, `Lexara`, `libSiliconPatch`, `ClassicAPI`, `VanillaMultiMonitorFix`, `transmogfix.dll`, `OctoLogin.dll`).
-- Compatibility under both Rosetta 2 and experimental FEX runtimes.
+- Audit and compatibility matrix for DLL mods (`CommunityMod` opt-in trio in `Community.swift`: `ClassicAPI v1.26.1`, `nampower v4.6.3`, `lexara112 1.1.0` — not installed and OFF by default, SHA-256 + PE32 verified, unknown DLLs preserved as `.protected`, `dlls.txt` & `.previous` backed up, `nampower` blocked when `libSiliconPatch.dll` is active, `lexara112.dll` forced load-last; plus `VanillaFixes`, `UnitXP SP3`, `VanillaHelpers`, `wow_turbo`, `VanillaMultiMonitorFix`, `transmogfix.dll`, `OctoLogin.dll`).
+- Non-binary `WTF/Config.wtf` tweaks (`ClientTweak` allowlist: `gxVSync`, `gxTripleBuffer`, `hardwareCursor`, `cameraSmoothStyle`, `showGameTips`, `"0"`/`"1"` only, backed up via `RealmlistManager.ensureOriginalBackups`; `WoW.exe` is never modified).
+- Compatibility under FEX (macOS 26.5+ default in `0.3.0`, Metal/`MTLd3D` or opt-in `dxvk-kosmickrisp/d3d9.dll`) and legacy Rosetta 2 (`v0.1.1`).
 
 ## Guardrails
 

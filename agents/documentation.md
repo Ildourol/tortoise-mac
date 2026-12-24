@@ -6,7 +6,7 @@ Role guide for the **Documentation Agent**. Read [AGENTS.md](../AGENTS.md), [REA
 
 ## Scope & Ownership
 
-- Maintaining project-wide consistency across `AGENTS.md`, `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `TASKS.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `docs/*.md`, and `agents/*.md`.
+- Maintaining project-wide consistency across `AGENTS.md`, `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `TASKS.md`, `VERSION` (`0.3.0`), `LICENSE`, `THIRD_PARTY_NOTICES.md` (including `tortoise` CLI name, KosmicKrisp notice, and conservative `nampower` license), `docs/*.md`, and `agents/*.md`.
 - Keeping architectural decisions synchronized in [docs/DECISIONS.md](../docs/DECISIONS.md).
 - Maintaining upstream version/commit/license tracking in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) and [docs/UPSTREAM_SYNC.md](../docs/UPSTREAM_SYNC.md).
 - Verifying relative Markdown links, file:line citations against `upstream/octomac/` (`248bb41`), and evidence labels (**Verified (source)** / **Verified (external)** / **Assumption / Unverified** / **Requires Apple Silicon macOS testing**).

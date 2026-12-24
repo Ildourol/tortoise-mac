@@ -17,21 +17,22 @@ Packaging, signing, notarization, checksum, and optional launcher self-update wo
 
 ---
 
-## 2. Target Standalone Packaging (Phase 5)
+## 2. Tortoise `0.3.0` Packaging & CI Pipeline
 
-1. **Single source of version**: `VERSION` drives `CFBundleShortVersionString`, artifact filenames, git tag (`v<version>`), release links, and self-update comparisons.
-2. **Native Apple Silicon build**: `arm64` release build targeting macOS 15.0+ (Swift 6.0).
-3. **Output artifacts**:
-   - `<AppName>.app` bundle
-   - `<AppName>-<version>-macOS-arm64.zip` (via `ditto -c -k --sequesterRsrc --keepParent`)
-   - Optional `<AppName>-<version>-macOS-arm64.dmg` (drag-to-Applications layout)
-   - `<artifact>.sha256` (standard `<hex>  <filename>` format)
-   - `RELEASE-NOTES-<version>.md`
-4. **Automated release safety checks**:
-   - Path-leak check (ensure no developer home paths in binary/bundle).
-   - Verify **zero** proprietary game files (`WoW.exe`, `*.mpq`, `Data/`), server IPs, or credentials are bundled.
-   - Verify `LICENSE` and `THIRD_PARTY_NOTICES.md` (including `swift-argument-parser` Apache-2.0 text if shipping CLI) are included.
-   - Verify SHA-256 of packaged archives matches `.sha256` sidecars.
+1. **Single source of version**: `VERSION` (`0.3.0`) drives `CFBundleShortVersionString`, artifact filenames (`Tortoise-0.3.0-macOS-arm64`), git tag (`v0.3.0`), and release links. `LauncherIdentity.version` = `"0.3.0"`, `userAgent` = `"Tortoise/0.3"`.
+2. **Targets (`Package.swift`)**: `TortoiseApp` (GUI executable in `Sources/Tortoise/`, 14 files, installed by `scripts/build-app.sh` as `Tortoise.app/Contents/MacOS/Tortoise`), `tortoise` (CLI executable in `Sources/TortoiseCLI/`), and `TortoiseCore` (zero-dependency core library in `Sources/TortoiseCore/`, 30 files).
+3. **Output artifacts (`scripts/package-release.sh --dmg`)**:
+   - `build/Tortoise.app` (`org.tortoise.launcher`, `LSMinimumSystemVersion` `15.0`)
+   - `dist/Tortoise-<version>-macOS-arm64.zip` (via `TZ=UTC ditto -c -k --norsrc --noextattr --noacl --keepParent`) + `.sha256`
+   - `dist/Tortoise-<version>-macOS-arm64.dmg` (UDZO drag-to-Applications layout, verified with `hdiutil verify`) + `.sha256`
+4. **Automated release safety checks (`scripts/package-release.sh`)**:
+   - Path-leak check (`grep -r -a -l -F` against `$PWD` and `$HOME`).
+   - Refuses packaging if any `*.mpq`, `wow.exe`, or `realmlist.wtf` is found inside `Tortoise.app`.
+   - Verifies SHA-256 of packaged archives against `.sha256` sidecars.
+5. **GitHub Actions (`.github/workflows/release.yml`)**:
+   - Triggers on `push` (`main`, tags `v*`) and `workflow_dispatch` with inputs `community` (`boolean`, runs `TORTOISE_LIVE_COMMUNITY=1 swift test --filter liveCommunity`) and `runner` (`macos-15`, `macos-26`, `macos-15-intel`).
+   - Runs `TORTOISE_LIVE_FEX=1 swift test --filter liveFEXSetup` when `inputs.runner == 'macos-26'`.
+   - Post-extraction verification of both `.dmg` (mounted via `hdiutil attach`) and `.zip` (extracted via `ditto`): `codesign --verify --deep --strict`, `plutil -lint`, `CFBundleShortVersionString == VERSION`, `lipo -verify_arch arm64`, and `cmp` against `build/Tortoise.app/Contents/MacOS/Tortoise`.
 
 ---
 

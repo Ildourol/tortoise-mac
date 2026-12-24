@@ -65,8 +65,18 @@ Upstream `.toc` parsing checks exact `11200` (and treats `nil` as compatible). T
    - Reject/strip embedded credentials (`user:pass@`) in git URLs.
    - Rollback cleanly if update swap fails partway.
 
-## 0.3.0 audit and verification
+## 0.3.0 audit and verification (`StarterAddon` in `Sources/TortoiseCore/Community.swift`)
 
-The original Browse page depended entirely on user-supplied catalogs. It now includes five starter entries. An existing addon folder is preserved on install, a missing TOC stops updates, and update checks report failed lookups. Interrupted swaps keep the original copy if rollback fails. The CLI and UI share the checks.
+The original Browse page depended entirely on user-supplied catalogs. In `0.3.0`, it includes five pinned GitHub `codeload` starter snapshots (`https://codeload.github.com/shagu/<Name>/zip/<revision>`) for Macs without Git:
+
+| Starter Addon | Version | Revision | Size (bytes) | SHA-256 |
+|---|---|---|---|---|
+| `ShaguDPS` | `3.0.1` | `79c25e60f9ab3f314d69bec3d3edcbf965b7c312` | `132,108` | `7edc3d52f90376c3e03ab4e064e548542759b8479ece0c04a08c251c027cbf20` |
+| `ShaguPlates` | `5.4.21` | `9b2ebdf486864fea61a0bb8a5506cc88983ce37b` | `2,148,015` | `3c073e49f5178b7b13deb217d323823da6a0a271e411d2bf6c0ab6a19ce8f202` |
+| `ShaguTweaks` | `GIT` | `7d670218a9b1e0a6a9a9062c0f458508398f2e48` | `1,512,768` | `867182aff015ce14de46f8152f8b4fc79e4e58bc65d0c6ac10a3559a4ee14295` |
+| `pfQuest` | `7.0.1` | `104f35678ca39ab1fb78b655f815cc7016f5e0c8` | `26,515,998` | `19b5267ad6cb529d2198d7494a9d679ecf5445eb0b5b5f9db91b7ce16ba032d7` |
+| `pfUI` | `5.5.4` | `b2f6df84a93a4ce6adbe1fd8f0372454795151f1` | `2,189,251` | `52b4d816eb0bff6ec034a7076a7838a4b86e30724250209b3c7b90e7e4fef120` |
+
+An existing addon folder is preserved on install (`CommunityError.occupied`), `ZipInstaller.preflight` verifies archive safety and wrapper folder `<Name>-<revision>`, a missing TOC stops updates, and update checks report failed lookups. Interrupted swaps keep the original copy if rollback fails. The CLI and UI share the checks.
 
 Run the offline suite with `swift test`. Run `TORTOISE_LIVE_COMMUNITY=1 swift test --filter liveCommunity` only when testing publisher downloads. This test installs addons and inspects DLLs in a disposable directory and edits a temporary load list. It never executes a DLL. Server policies, in-game behavior, and VanillaFixes compatibility require separate testing.

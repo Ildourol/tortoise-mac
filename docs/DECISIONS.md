@@ -13,7 +13,7 @@ Record of significant architectural decisions, context, consequences, and open d
 ## ADR-002 — Rebrand & Separate Launcher Identity (`Tortoise`)
 - **Status**: Accepted (`DEC-01`, `DEC-02` confirmed by user)
 - **Context**: Upstream hardcodes `OctoMacLauncher`, `local.octomaclauncher`, `~/Library/Application Support/OctoMacLauncher/`, `.octomaclauncher/`, `OCTOMACLAUNCHER_*`, and `noinstances/octomac`.
-- **Decision**: Project name is **`Tortoise`**, hosted on **GitHub** (`https://github.com/<owner>/tortoise`, owner slug `TBD`). Centralized in `LauncherIdentity`:
+- **Decision**: Project name is **`Tortoise`**, hosted on **GitHub** (`https://github.com/Ildourol/tortoise-mac`). Centralized in `LauncherIdentity`:
   - App / Product Name: `Tortoise`
   - Core Library Target: `TortoiseCore`
   - CLI Executable: `tortoise`
@@ -21,8 +21,8 @@ Record of significant architectural decisions, context, consequences, and open d
   - App Support dir: `~/Library/Application Support/Tortoise/`
   - Hidden Client State dir: `.tortoise/`
   - Env-var prefix: `TORTOISE_`
-  - User-Agent: `Tortoise/0.1`
-  - Self-update feed: `nil` (disabled) until GitHub release repo URL is configured
+  - User-Agent: `Tortoise/0.3` (updated in `0.3.0` from `0.1`)
+  - Self-update feed: `https://api.github.com/repos/Ildourol/tortoise-mac/releases/latest` (disabled unless user enables update checks)
 - **Consequences**: Safe side-by-side existence with upstream `OctoMacLauncher`; zero OctoWoW branding leakage.
 
 ## ADR-003 — Local-Only Client Source; Eliminate OctoWoW Game Services
@@ -88,6 +88,11 @@ Record of significant architectural decisions, context, consequences, and open d
 ## 0.2.0 FEX preview (supersedes earlier runtime defaults)
 
 FEX only on Apple Silicon macOS 26.5+. Download the existing pinned WoWSilicon Preview3.3.0 ZIP directly on first Play. No runtime redistribution. Default Metal. Opt-in DXVK 3.1.1 (zlib, dxvk-kosmickrisp/d3d9.dll, 20064716 bytes, SHA-256 2a8f5f76a0332665623c96bef0669f5a8ca2de55297f76cf0fcb00951f1ddfab) uses the included KosmicKrisp driver. Existing client DLLs are preserved.
+
+## 0.3.0 runtime & UI clarifications (`eff9980`)
+
+- **FEX default on `main` (`0.3.0`)**: `LauncherModel.runtime` is `WineRuntime.fex` (macOS 26.5+); `.rosetta` (`v0.1.1`) is marked legacy in `RuntimeConfig.swift` for macOS 15–26.4 users.
+- **SwiftUI shell**: `TortoiseApp` (`Sources/Tortoise/`, 14 files) exposes 10 sidebar screens (`Play, Addons, Mods, Patches, Tweaks, Display, Settings, Server, Diagnostics, About` — `⌘1`–`⌘0`) with `LauncherModel` coordinating state.
 
 ## 0.3.0 community sources
 

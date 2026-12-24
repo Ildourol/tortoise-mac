@@ -22,6 +22,34 @@ struct ImportAndZipTests {
         }
     }
 
+    @Test("Reject ZIP64 EOCD when cdOffset + cdSize overflows UInt64")
+    func zip64CentralDirectoryOverflow() throws {
+        var bytes = [UInt8](repeating: 0, count: 98)
+        // Zip64 EOCD record at offset 0 (56 bytes)
+        TestSupport.putU32(&bytes, 0, 0x0606_4B50)
+        TestSupport.putU32(&bytes, 32, 1)           // total entries = 1
+        TestSupport.putU32(&bytes, 40, 46)          // cdSize = 46
+        TestSupport.putU32(&bytes, 48, 0xFFFF_FFF0) // cdOffset low 32
+        TestSupport.putU32(&bytes, 52, 0xFFFF_FFFF) // cdOffset high 32 (cdOffset + cdSize overflows UInt64)
+        // Zip64 EOCD locator at offset 56 (20 bytes, z64Off = 0)
+        TestSupport.putU32(&bytes, 56, 0x0706_4B50)
+        // Standard EOCD at offset 76 (22 bytes) with sentinels
+        TestSupport.putU32(&bytes, 76, 0x0605_4B50)
+        TestSupport.putU16(&bytes, 86, 0xFFFF)
+        TestSupport.putU32(&bytes, 88, 0xFFFF_FFFF)
+        TestSupport.putU32(&bytes, 92, 0xFFFF_FFFF)
+
+        let root = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = try TestSupport.writeFile("zip64-overflow.zip", content: Data(bytes), in: root)
+        #expect(throws: ZipInstaller.ZipError.truncatedCentralDirectory) {
+            try ZipInstaller.preflight(data: bytes)
+        }
+        #expect(throws: ZipInstaller.ZipError.truncatedCentralDirectory) {
+            try ZipInstaller.preflight(archiveURL: url)
+        }
+    }
+
     @Test("A zero compressed size produces a printable error")
     func infiniteRatioDiagnostic() {
         let error = ZipInstaller.ZipError.suspiciousCompressionRatio("payload", .infinity)

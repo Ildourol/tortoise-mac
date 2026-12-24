@@ -6,12 +6,11 @@ Role guide for the **Runtime Agent**. Read [AGENTS.md](../AGENTS.md), [docs/RUNT
 
 ## Scope & Ownership
 
-- Apple Silicon Wine runtime stack (`wine-runtime-r17`, `wine-fex-r18`, `LauncherHome`, `RuntimeInstaller`, `GameLauncher`).
-- Translation layers: Rosetta 2 (default), experimental FEX (macOS 26.5+), native ARM64 Wine considerations.
-- Graphics renderers and translation: MTLd3D, D9VK / DXVK, MoltenVK, KosmicKrisp evaluation.
-- Auxiliary components: `x87sidecar`, `winerosetta.dll`, spatial/normalized audio env vars.
-- Display, scaling, RetinaMode, cursor scaling, Metal HUD, FPS limiter, battery-only cap, fullscreen/windowed modes (`DisplayMatch.swift`).
-- Process lifecycle, Wine prefix management, `wineserver -k`, launch log rotation, and crash detection (`MacCrashReport.swift`).
+- Apple Silicon Wine runtime stack (`wine-fex-r18` default on macOS 26.5+ in `0.3.0` via `LauncherModel.runtime = .fex`, `GameLauncher`, and `RuntimeInstaller`; `.rosetta` / `wine-runtime-r17` is marked legacy in `RuntimeConfig.swift` for `v0.1.1` on macOS 15–26.4).
+- Translation layers: FEX (experimental, macOS 26.5+ gated) and legacy Rosetta 2 (`v0.1.1`).
+- Graphics renderers and translation: Metal (`MTLd3D`) default, optional pinned `DXVK 3.1.1 + KosmicKrisp` (`dxvk-kosmickrisp/d3d9.dll` extracted as `dxvk32.dll`, `20_064_716` bytes, SHA-256 `2a8f5f76a0332665623c96bef0669f5a8ca2de55297f76cf0fcb00951f1ddfab`, `UserDefaults` key `fexRendererV2`).
+- Runtime verification & lifecycle: `RuntimeInstaller.fexInstalled`, `verifiedFEX()` (11 critical files, SHA-256), `removeFEX(resetPrefix:)`, atomic `renamex_np(..., RENAME_SWAP)`, `GameLauncher.prefixReady` (`.tortoise-ready`), `prepareClient(..., dryRun: true)`, `clearWDBBeforeLaunch` (defaults to `false`), `wineserver -k`, launch log rotation, and crash detection (`MacCrashReport.swift`).
+- Display, scaling, RetinaMode, `DisplayOptions.recommended(memory:graphicsBudget:)` (`MTLCreateSystemDefaultDevice()`), Metal HUD, FPS limiter, battery-only cap, and fullscreen/windowed modes (`DisplayMatch.swift`).
 
 ## Guardrails
 

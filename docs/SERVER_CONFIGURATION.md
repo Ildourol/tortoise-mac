@@ -73,12 +73,12 @@ Replaces `RealmStatusMonitor.swift` / `RealmStatus.swift`:
 - [x] Clean client has **no** `mods/OctoLogin.dll`, `VanillaFixes.exe`, or custom realm redirect DLLs (`twloader.dll` and `twdiscord.dll` are present; `dlls.txt` contains `twdiscord.dll`).
 - [ ] Confirm on MacBook Air M4 whether client accepts `host:port` syntax when a non-default `authPort` is specified.
 
-## Optional Play dashboard
+## Optional Play dashboard (`RealmSnapshot` in `Sources/TortoiseCore/ServerProfile.swift`)
 
-Set the profile's Status Endpoint and select Check status on Play. The launcher requests the configured URL only when asked. Use HTTPS or the explicit local-network HTTP option. Redirects and credentials in URLs are refused. Respond with HTTP 200 and a JSON object up to 64 KiB.
+Set the profile's `statusEndpoint` and select **Check status** on Play. `RealmSnapshot.fetch(_:)` is **opt-in button-click only** with zero background polling. It validates the profile (no Octo hosts), rejects URLs containing credentials (`url.user` / `url.password`), uses an ephemeral `URLSession` with `NoStatusRedirects` (refusing HTTP redirects), requires HTTPS (or explicit `allowInsecureLocalStatus` for local/LAN hosts), requires HTTP `200`, and caps responses at **64 KiB** (`65,536` bytes).
 
 ```json
 {"online":true,"players":42,"announcement":"Welcome to the realm."}
 ```
 
-Only online is required. Players must be a nonnegative integer and announcements are limited to 500 characters. A fetch error means status is unknown. The realmlist indicator checks configuration separately from availability.
+Only `online` is required. `players` must be a nonnegative integer and `announcement` is limited to 500 characters. A fetch error means status is unknown. The realmlist indicator checks configuration separately from availability.

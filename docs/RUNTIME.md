@@ -23,25 +23,30 @@ From `upstream/octomac/Sources/OctoCore/LauncherHome.swift:86-164`:
 
 ---
 
-## 2. Translation Layers & Wine Status
+## 2. Translation Layers & Wine Status (`0.3.0` vs Legacy `v0.1.1`)
 
-| Layer | Status | Notes |
+On `main` (`0.3.0`, `eff9980`), `LauncherModel.runtime` is `let runtime: WineRuntime = .fex`, and `GameLauncher` / `RuntimeInstaller` default to `.fex` (`macOS 26.5+`). In `Sources/TortoiseCore/RuntimeConfig.swift`, `.rosetta` is marked **legacy** — users on macOS 15 through 26.4 are directed to Tortoise **`v0.1.1`**.
+
+| Layer | Status in `0.3.0` | Notes |
 |---|---|---|
-| **Rosetta 2 + x86_64 Wine 11.13 (`r17`)** | **Default (stable in OctoMac; unverified on Turtle 1.18.1)** | Uses `Prefix/`, `x87sidecar --probe` (`GameLauncher.swift:160-173`), optional `winerosetta.dll`. |
-| **FEX + native ARM64 Wine 11.13 (`r18`)** | **Experimental (macOS 26.5+ only)** | Uses separate `Prefix-FEX/` (arm64 Wine cannot share x86_64 prefix, `LauncherHome.swift:39-47`), sets `FEX_HOSTFEATURES=disableafp` (`GameLauncher.swift:330-332`), **MTLd3D only** (no MoltenVK/D9VK), omits `winerosetta.dll`. |
-| **Native ARM64 Wine (future)** | **Track upstream WoWSilicon** | Monitor WoWSilicon releases for published arm64 source/locks before considering mirroring or default promotion. |
+| **FEX + native ARM64 Wine 11.13 (`r18`)** | **Default in `0.3.0` (Experimental, macOS 26.5+ only)** | Uses separate `Prefix-FEX/` (with `.tortoise-ready` marker and `GameLauncher.prefixComplete` check), sets `FEX_HOSTFEATURES=disableafp`, supports **MTLd3D** (default) or opt-in **DXVK 3.1.1 + KosmicKrisp**, omits `winerosetta.dll`. |
+| **Rosetta 2 + x86_64 Wine 11.13 (`r17`)** | **Legacy in `RuntimeConfig.swift` (`v0.1.1` baseline)** | Historical default for macOS 15–26.4 (`Prefix/`, `x87sidecar --probe`, optional `winerosetta.dll` and D9VK 1.10.3). |
 
-**Phase 3 fix needed**: Add an explicit Apple Silicon vs Intel CPU check (do not rely solely on `/usr/libexec/rosetta/runtime` presence).
+- **`RuntimeInstaller` FEX lifecycle (`Sources/TortoiseCore/RuntimeInstaller.swift`)**:
+  - `fexInstalled`: checks `Runtime/` directory, `.sha256` marker, and presence/executability of 11 critical files.
+  - `verifiedFEX()`: validates SHA-256 of all **11 critical files** (including `bin/wine`, `bin/wineserver`, `libwow64fex_macos.so`, `libarm64ecfex_macos.so`, `xtajit.dll`, `xtajit64.dll`, `lib/external/libvulkan_kosmickrisp.dylib`, `lib/vulkan/icd.d/KosmicKrisp_icd.json`, and `dxvk32.dll`).
+  - `installFEX(enforcePlatformGate:progress:)`: extracts `WoWSilicon_3.3.0_Preview.app/Contents/Resources/Wine/*` and `dxvk-kosmickrisp/d3d9.dll` (placed as `dxvk32.dll`, exact size `20,064,716` bytes, SHA-256 `2a8f5f76a0332665623c96bef0669f5a8ca2de55297f76cf0fcb00951f1ddfab`), verifies all 11 critical files, and swaps into `Runtime/wine-fex-r18` atomically via `renamex_np(..., RENAME_SWAP)`.
+  - `removeFEX(resetPrefix:)`: safely trashes `Prefix-FEX` or `Runtime/wine-fex-r18`.
 
 ---
 
 ## 3. Graphics Renderers & Translation
 
-| Renderer | Runtime Support | Launch Env (`GameLauncher.swift:298-315`) | Status |
+| Renderer | Runtime Support | Launch Env / Config | Status |
 |---|---|---|---|
-| **MTLd3D** (`0.7.0` in r17, `0.13` in r18) | Rosetta 2 & FEX | `WINEDLLOVERRIDES=d3d9=b`, `MTLD3D_CONFIG=color.space=<accurate\|passthrough>[;present.maxFps=<N>]` | Built-in default fallback; **requires Turtle 1.18.1 testing** |
-| **D9VK / DXVK 1.10.3** (`d3d9.dll`) + **MoltenVK** | Rosetta 2 only | `WINEDLLOVERRIDES=d3d9=n,b`, `VK_DRIVER_FILES=<wine>/lib/vulkan/icd.d/MoltenVK_icd.json`, `DXVK_ASYNC=1`, optional `DXVK_FRAME_RATE=<N>` | **Gap to fix in Phase 3**: upstream only checks client `d3d9.dll` SHA-256 (`GameLauncher.swift:245`), never copies it from `kit/`. Decide explicit opt-in deployment or user toggle. |
-| **KosmicKrisp** | Not in upstream `octomac` (`248bb41`) | N/A | **Assumption / Unverified** — evaluate from future WoWSilicon releases; do not mark stable or integrate without hardware testing. |
+| **MTLd3D** (`0.7.0` in r17, `0.13` in r18) | FEX & Legacy Rosetta 2 | `WINEDLLOVERRIDES=d3d9=b`, `MTLD3D_CONFIG=color.space=<accurate\|passthrough>[;present.maxFps=<N>]` | Built-in **default** in `0.3.0` (`fexRendererV2`); **requires Turtle 1.18.1 testing** |
+| **DXVK 3.1.1 + KosmicKrisp** (`dxvk32.dll`) | FEX (`0.3.0`) | Pinned `dxvk-kosmickrisp/d3d9.dll` (`20,064,716` B, SHA-256 `2a8f5f76a0332665623c96bef0669f5a8ca2de55297f76cf0fcb00951f1ddfab`), UserDefaults key `fexRendererV2`, `KosmicKrisp_icd.json` | **Opt-in (OFF by default)** in `0.3.0`; **requires Apple Silicon macOS 26.5+ testing** |
+| **D9VK / DXVK 1.10.3** (`d3d9.dll`) + **MoltenVK** | Legacy Rosetta 2 (`v0.1.1`) | `WINEDLLOVERRIDES=d3d9=n,b`, `VK_DRIVER_FILES=<wine>/lib/vulkan/icd.d/MoltenVK_icd.json`, `DXVK_ASYNC=1`, optional `DXVK_FRAME_RATE=<N>` | Opt-in deployment from `kit/` with `.tortoise/backups/d3d9.dll.original` backup (`GameLauncher.rollbackD9VK`) |
 
 Common env vars set by `GameLauncher.swift:316-332`:
 - `MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=1`
@@ -61,7 +66,7 @@ Preserved via `DisplayMatch.swift` (all **Verified (source)**):
 - **Cursor scaling**: Handled by WoWSilicon's patched D9VK 1.10.3 `d3d9.dll` (hardware-cursor scaling patch noted in `LauncherHome.swift:158`).
 - **Colors** (MTLd3D only): `.accurate` (`accurate`) vs `.vivid` (`passthrough`, default).
 - **Metal Performance HUD**: Toggleable + 9-position alignment (`topleft` .. `bottomright`, default `topcenter`).
-- **FPS limit**: `0` (off), `30`, `40`, `60`, `90`, `120` (applied via `DXVK_FRAME_RATE` or `MTLD3D_CONFIG` `present.maxFps`).
+- **FPS limit**: `0` (off), `30`, `40`, `60`, `90`, `120` (applied via `DXVK_FRAME_RATE` or `MTLD3D_CONFIG` `present.maxFps`). `DisplayOptions.recommended(memory:graphicsBudget:)` (`DisplayMatch.swift:223-229`) selects `retina: .off, frameRateLimit: 60` on constrained/8 GiB Macs or `frameRateLimit: 60, limitOnBatteryOnly: true` otherwise (saved user settings always win).
 - **Battery-aware cap**: `limitOnBatteryOnly` uses IOKit (`IOPSCopyPowerSourcesInfo` / `kIOPMBatteryPowerKey`, `DisplayMatch.swift:5-23`) so FPS limit applies only on battery power.
 
 ---
@@ -80,8 +85,8 @@ Preserved via `DisplayMatch.swift` (all **Verified (source)**):
 Implemented in `Sources/TortoiseCore/{RuntimeConfig,RuntimeInstaller,DisplayMatch,GameLauncher,DiagnosticsReport}.swift`:
 
 - Detect CPU arch (`HostPlatform.isAppleSilicon`, arm64 vs x86_64) and macOS version (`RuntimeInstaller.validateHost`).
-- Default to **Rosetta 2 + Wine r17** on Apple Silicon macOS 15+.
-- Gate **FEX + Wine r18** behind **macOS 26.5+** and Apple Silicon, labeled **Experimental** (zero mirrors; LGPL compliant).
+- **Default in `0.3.0` (`eff9980`)**: **`WineRuntime.fex`** on Apple Silicon **macOS 26.5+** (`LauncherModel.runtime = .fex`, `GameLauncher` / `RuntimeInstaller` default `.fex`). `.rosetta` (`wine-r17` + `x87sidecar`) is marked **legacy** in `RuntimeConfig.swift`; users on macOS 15–26.4 are directed to Tortoise `v0.1.1`.
+- **LGPL compliance**: Zero mirrors for `Preview3.3.0` (unpublished arm64 patches `0014`–`0018`).
 - **Clean vanilla Turtle WoW `1.18.1-7272` defaults** (`LaunchOptions`):
   - Launches **`WoW.exe`** directly — zero `OctoExe` / `WoW_Octo.exe`, zero `ExeTweaks`, zero `transmogfix.dll` / `OctoLogin.dll`, leaves `twdiscord.dll` / `twloader.dll` / `TurtleWoW.exe` / `TWPatcher.exe` untouched.
   - `d9vkPolicy = .none` (default uses builtin MTLd3D without adding `d3d9.dll` to client folder); opt-in `.useExistingIfPinned` or `.deployFromKit` (with `.tortoise/backups/d3d9.dll.original` backup and `GameLauncher.rollbackD9VK`).
@@ -131,7 +136,7 @@ Implemented in `Sources/TortoiseCore/{RuntimeConfig,RuntimeInstaller,DisplayMatc
 | Wine bottle path guard (reject `/`, `~`, system dirs) | **ADOPT (clean-room)** | Defense-in-depth for custom prefix paths. |
 | Folder R/W troubleshooting probes + `os.OSSignposter` | **ADOPT (clean-room)** | Local diagnostics & profiling with zero network/telemetry. |
 | Spatial audio / normalize toggles + audio device picker | **EVALUATE** | Verify `wowsilicon-audio.exe` presence in `wine-runtime-r17` on MacBook Air M4. |
-| KosmicKrisp Vulkan driver (macOS 26+) | **EVALUATE** | Check provenance/license of `dxvk-kosmickrisp/d3d9.dll` first. |
+| KosmicKrisp + DXVK 3.1.1 (macOS 26.5+) | **Adopted (Opt-in)** | Pinned `dxvk-kosmickrisp/d3d9.dll` (`dxvk32.dll`, `20,064,716` B, SHA-256 `2a8f5f76...`) + `KosmicKrisp_icd.json` in `0.3.0` (`fexRendererV2`, OFF by default). |
 | `libDllLdr.dll` (`DivxDecoder.dll` patch) | **EVALUATE** | Test only if needed on Turtle WoW `1.18.1-7272`. |
 | `rosettax87` | **SKIP** | No license file in repo; keep MIT `x87sidecar` `v1.7.0`. |
 | `libSiliconPatch` / `vanilla-tweaks.exe` | **SKIP (default OFF)** | Hardcoded for stock 1.12.1/3.3.5a; unverified on Turtle WoW `1.18.1-7272`. |

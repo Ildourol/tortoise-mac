@@ -26,7 +26,7 @@ struct ModsView: View {
                     ContentUnavailableView {
                         Label("No client folder", systemImage: "folder.badge.questionmark")
                     } description: {
-                        Text("Choose your Turtle WoW folder in Settings first.")
+                        Text("Choose your Turtle WoW folder on Play first.")
                     }
                 } else {
                     Form {
@@ -36,13 +36,11 @@ struct ModsView: View {
                                 systemImage: "shield.checkered"
                             )
                             .foregroundStyle(Theme.accentBright)
-                            if model.runtime == .fex {
-                                Label(
-                                    "FEX translates x87 and SSE instructions directly.",
-                                    systemImage: "info.circle.fill"
-                                )
-                                .foregroundStyle(.secondary)
-                            }
+                            Label(
+                                "FEX translates x87 and SSE instructions directly.",
+                                systemImage: "info.circle.fill"
+                            )
+                            .foregroundStyle(.secondary)
                         }
 
                         if let folder = model.clientFolder { ManagedMods(folder: folder).id(folder) }
@@ -214,6 +212,7 @@ private struct ManagedMods: View {
 
     private func run(_ request: Request) async {
         guard model.clientFolder == folder, model.activity == .idle, !model.gameIsRunning, !model.addonBusy, !model.patchBusy else { return }
+        defer { if model.activity != .idle { model.activity = .idle } }
         let mod = request.mod
         model.activity = .preparing("\(request.action.rawValue) \(mod.name)…")
         message = nil

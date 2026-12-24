@@ -10,11 +10,11 @@ Instructions, guardrails, and operating contract for all human and AI agents wor
 2. Run a **user-supplied, clean Turtle WoW 1.18.1 client** against the user's **own server infrastructure** (local network or remote; IP/hostname supplied later by the user).
 3. **Completely eliminate** OctoWoW dependencies for game client installation, client manifests, automatic game updates, patch-list sync, executable replacement, client repairs, realm status, forum announcements, and login server routing.
 4. **Preserve compatible** OctoMac capabilities:
-   - Swift 6 / macOS 15+ zero-external-dependency core library + SwiftUI app architecture.
-   - Apple Silicon Wine runtime stack (Rosetta 2 default, experimental FEX where macOS supports it, MTLd3D, D9VK/MoltenVK, x87sidecar, Retina/display/HUD/FPS/battery controls).
+   - Swift 6 / macOS 15+ zero-external-dependency core library (`TortoiseCore`, 30 files including `Community.swift`) + SwiftUI app (`TortoiseApp` in `Sources/Tortoise/`, 14 files including `TweaksView.swift`) + CLI (`tortoise` in `Sources/TortoiseCLI/`).
+   - Apple Silicon Wine runtime stack: **FEX-only default on macOS 26.5+** in `0.3.0` (`WineRuntime.fex`, Metal/`MTLd3D` default, optional pinned `DXVK 3.1.1` over `KosmicKrisp`; Rosetta 2 + `wine-runtime-r17` / `x87sidecar` / D9VK is legacy in `v0.1.1` for macOS 15–26.4), plus Retina/display/HUD/FPS/battery controls.
    - Addon management (catalog browsing, search, install/update/remove, git checkouts, favorites, custom addon repositories) **decoupled** from OctoWoW game services.
    - Local client installation/import, integrity verification, diagnostics, and optional launcher self-updates from this project's own future release repository.
-5. Prepare clean, disabled-by-default architecture for **optional custom MPQ patches** and **verified binary/DLL mods** without installing any extra MPQs or unverified binary patches by default.
+5. Prepare clean, disabled-by-default architecture for **optional custom MPQ patches**, **opt-in community DLL mods** (`CommunityMod`: `ClassicAPI`, `nampower`, `lexara112` — not installed and OFF by default, SHA-256 + PE32 verified), and **non-binary `WTF/Config.wtf` tweaks** (`ClientTweak` allowlist; `WoW.exe` is never modified) without installing any extra MPQs or unverified binary patches by default.
 
 ---
 

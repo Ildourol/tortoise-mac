@@ -327,3 +327,92 @@ func previewRenderer() throws {
     let display = DisplayOptions.recommended(memory: 16 << 30, graphicsBudget: 5 << 30)
     #expect(display.retina == .off)
 }
+
+@Test("DisplayOptions.recommended handles graphicsBudget > 6 GiB, memory <= 8 GiB, and graphicsBudget == 0")
+func displayOptionsRecommendedMatrix() {
+    let highBudget = DisplayOptions.recommended(memory: 16 << 30, graphicsBudget: 8 << 30)
+    #expect(highBudget.limitOnBatteryOnly == true)
+    #expect(highBudget.frameRateLimit == 60)
+    #expect(highBudget.retina == .automatic)
+
+    let lowMemory = DisplayOptions.recommended(memory: 8 << 30, graphicsBudget: nil)
+    #expect(lowMemory.retina == .off)
+    #expect(lowMemory.frameRateLimit == 60)
+    #expect(lowMemory.limitOnBatteryOnly == false)
+
+    let zeroBudget = DisplayOptions.recommended(memory: 16 << 30, graphicsBudget: 0)
+    #expect(zeroBudget.limitOnBatteryOnly == true)
+    #expect(zeroBudget.frameRateLimit == 60)
+    #expect(zeroBudget.retina == .automatic)
+}
+
+@Test("RuntimeInstaller.removeFEX moves Prefix-FEX or Runtime/wine-fex-r18 to Trash")
+func removeFEXMovesTargetsToTrash() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let paths = LauncherPaths(root: root)
+    let installer = RuntimeInstaller(paths: paths)
+
+    _ = try TestSupport.writeFile("Prefix-FEX/system.reg", content: Data([1]), in: root)
+    _ = try TestSupport.writeFile("Runtime/wine-fex-r18/bin/wine", content: Data([2]), in: root)
+
+    try installer.removeFEX(resetPrefix: true)
+    #expect(SafeFileInfo(lstatAt: paths.fexPrefixDirectory) == nil)
+    #expect(SafeFileInfo(lstatAt: paths.wineDirectory(for: .fex))?.isDirectory == true)
+
+    try installer.removeFEX(resetPrefix: false)
+    #expect(SafeFileInfo(lstatAt: paths.wineDirectory(for: .fex)) == nil)
+
+    // Calling again when already absent is a clean no-op.
+    #expect(throws: Never.self) {
+        try installer.removeFEX(resetPrefix: false)
+    }
+}
+
+@Test("FEX DXVK prepareClient refuses to overwrite mismatched d3d9.dll and dryRun mutates nothing")
+func fexDXVKRefusalAndDryRun() throws {
+    let client = try TestSupport.makeTempDirectory()
+    let home = try TestSupport.makeTempDirectory()
+    defer {
+        try? FileManager.default.removeItem(at: client)
+        try? FileManager.default.removeItem(at: home)
+    }
+    try TestSupport.makeSyntheticClient(in: client)
+    let launcher = GameLauncher(paths: LauncherPaths(root: home), runtime: .fex)
+
+    // dryRun: true with no d3d9.dll does not require dxvk32.dll or write d3d9.dll
+    let dry = try launcher.prepareClient(client, options: LaunchOptions(renderer: .dxvk), dryRun: true)
+    #expect(dry.renderer == .dxvk)
+    #expect(SafeFileInfo(lstatAt: client.appending(path: "d3d9.dll")) == nil)
+
+    // Existing unrecognized d3d9.dll is never overwritten on dryRun: false
+    let existing = try TestSupport.writeFile("d3d9.dll", content: Data("custom-d3d9".utf8), in: client)
+    #expect(throws: RuntimeError.self) {
+        _ = try launcher.prepareClient(client, options: LaunchOptions(renderer: .dxvk), dryRun: false)
+    }
+    #expect(try Data(contentsOf: existing) == Data("custom-d3d9".utf8))
+}
+
+@Test("LaunchOptions defaults clearWDBBeforeLaunch to false and prepareClient respects it")
+func clearWDBDefaultAndOptIn() throws {
+    let defaults = LaunchOptions()
+    #expect(defaults.clearWDBBeforeLaunch == false)
+
+    let client = try TestSupport.makeTempDirectory()
+    let home = try TestSupport.makeTempDirectory()
+    defer {
+        try? FileManager.default.removeItem(at: client)
+        try? FileManager.default.removeItem(at: home)
+    }
+    try TestSupport.makeSyntheticClient(in: client)
+    let wdbFile = try TestSupport.writeFile("WDB/itemcache.wdb", content: Data("cache".utf8), in: client)
+
+    let launcher = GameLauncher(paths: LauncherPaths(root: home), runtime: .fex)
+    let skipped = try launcher.prepareClient(client, options: defaults, dryRun: false)
+    #expect(skipped.cache == .skipped)
+    #expect(SafeFileInfo(lstatAt: wdbFile)?.isRegularFile == true)
+
+    let cleared = try launcher.prepareClient(client, options: LaunchOptions(clearWDBBeforeLaunch: true), dryRun: false)
+    #expect(cleared.cache == .cleared)
+    #expect(SafeFileInfo(lstatAt: client.appending(path: "WDB")) == nil)
+}

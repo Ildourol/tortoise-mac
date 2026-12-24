@@ -70,10 +70,13 @@ Design for local client detection, folder/ZIP installation, external SSD support
 
 ---
 
-## 5. Verification, Repair & Unexpected Files
+## 5. Verification, Repair, Cache & Unexpected Files
 
 - **Quick status**: Size + mtime comparison against `import-manifest.json` (fast startup check).
 - **Full verify**: Streaming SHA-256 of every file in `import-manifest.json` with progress and cancellation.
+- **WDB cache preservation (`0.3.0`)**: `LaunchOptions.clearWDBBeforeLaunch` now defaults to `false` (`GameLauncher.swift:44-60`, `LauncherModel.swift:179`), preserving the `WDB/` cache unless the user explicitly opts in via Tweaks or Settings.
+- **Read-only dry-run**: `GameLauncher.prepareClient(..., dryRun: true)` (`GameLauncher.swift:271-325`) inspects and reports launch state without mutating `realmlist.wtf`, `WDB/`, or renderer DLLs.
+- **Windows `\r\n` / CR newline handling**: Fixed in `ConfigWtf`, `DllsTxt`, `RealmlistManager`, and `DisplayMatch` so CRLF and bare CR line endings in Windows client files are preserved/handled cleanly.
 - **Unexpected files**: Any file present in the client root or `Data/` that is not in `import-manifest.json` (and not a launcher-managed cache/backup/custom-MPQ/addon/log) is listed in a non-destructive report. The launcher **never** deletes unexpected files automatically.
 - **Repair scope**:
   - **Launcher-managed files** (state dir, backups, `dlls.txt` when managed, optional copied `winerosetta.dll` / `d3d9.dll` if enabled, extracted fonts): repaired from verified local kit/backup.

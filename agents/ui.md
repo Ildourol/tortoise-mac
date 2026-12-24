@@ -7,18 +7,17 @@ Role guide for the **UI Agent**. Read [AGENTS.md](../AGENTS.md), [docs/REQUIREME
 ## Scope & Ownership
 
 - Rebranding all UI strings, window titles, notification identifiers (`local.octomaclauncher.comeBack`), snapshot env vars (`OCTOMACLAUNCHER_*`), icons, and artwork away from OctoWoW / `OctoMacLauncher`.
-- Navigation and screens:
-  - Play (selected server, client verification status, active runtime)
-  - Client Installation (folder/ZIP import, external SSD, verify/repair, unexpected files report, uninstall)
-  - Server Configuration (editable server profiles, realmlist preview/backup/restore, optional status endpoint)
-  - Addons (installed, favorites, browse, custom repos, Turtle 1.18.1 compatibility hints)
-  - Mods (clearly showing disabled-by-default/unverified status, player-owned copy preservation)
-  - Custom Patches (generic local MPQ manager; empty by default)
-  - Graphics & Performance (`DisplayView.swift` reuse)
-  - Runtime Selection (Rosetta 2 vs experimental FEX, renderer, hardware/macOS capability gating)
-  - Settings (launcher prefs, self-update toggle/feed, data cleanup)
-  - Diagnostics (log viewer, redacted log bundle export, crash report summary, environment readout)
-  - About & Credits (version, MIT license, `THIRD_PARTY_NOTICES.md` attributions)
+- Navigation and screens (`ContentView.swift` — 10 sidebar items with `⌘1`–`⌘0`, `Addons (N)` update badge, compact threshold `< 705`, `"FEX runtime"` footer):
+  - `Play` (`PlayView`: `Server` + `What's New` carousel + conditional addon `Updates` strip, compact `Client` menu + contextual `Import`/`Verify Files`, `"Unverified binary"` label for unknown executables)
+  - `Addons` (installed, favorites, browse, `StarterAddon` snapshots, custom repos, Turtle 1.18.1 compatibility hints)
+  - `Mods` (`ModsView`: 3 opt-in `CommunityMod` releases, disabled-by-default/unverified status, `.protected` copy preservation)
+  - `Patches` (generic local MPQ manager; empty by default)
+  - `Tweaks` (`TweaksView.swift`: non-binary `WTF/Config.wtf` allowlist toggles with backups)
+  - `Display` (`DisplayView.swift` reuse, `Graphics` / Metal vs DXVK 3.1.1 over KosmicKrisp)
+  - `Settings` (`SettingsView`: FEX-only status, `Graphics`, `Repair Runtime`, `Reset Wine Environment…`, `Remove FEX Runtime…`, self-update toggle/feed)
+  - `Server` (editable server profiles, realmlist preview/backup/restore, on-demand `RealmSnapshot`)
+  - `Diagnostics` (`DiagnosticsView`: Apple Silicon, macOS version, FEX Supported 26.5+, Wine r18 FEX Experimental, redacted log bundle export)
+  - `About` (`AboutView`: version `0.3.0`, MIT license, `MTLd3D & DXVK` credits, `THIRD_PARTY_NOTICES.md` attributions)
 - Splitting monolithic `LauncherModel.swift` (~1,422 lines in upstream) into focused observable models where beneficial.
 
 ## Guardrails
@@ -46,6 +45,6 @@ Role guide for the **UI Agent**. Read [AGENTS.md](../AGENTS.md), [docs/REQUIREME
 ## Deliverables Checklist
 
 - [ ] Zero OctoWoW game branding or hardcoded Octo server info in UI.
-- [ ] All 11 target screens reachable and wired to core services.
+- [ ] All 10 sidebar screens (`Play, Addons, Mods, Patches, Tweaks, Display, Settings, Server, Diagnostics, About`) reachable and wired to core services.
 - [ ] Play screen shows server profile, client build/verification status, and runtime.
 - [ ] Diagnostics and About/Credits screens expose logs, redaction notice, license, and notices.

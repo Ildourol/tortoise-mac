@@ -16,8 +16,8 @@ Procedure for incorporating future improvements from **OctoMac** and **WoWSilico
 ## 2. Separation Boundaries
 
 To keep upstream merges clean, separate code into:
-1. **Upstream-compatible core** (keep close to `upstream/octomac`): `Bencode`, `AddonCheckout`, `DisplayMatch`, `DllsTxt`, `ModReleases`, `PEVersion`, `PieceVerifier`, `MacCrashReport`, `MPQ`, `Tools`, `RuntimeInstaller`, `Theme`, `DisplayView`, `TestSupport`.
-2. **Project-specific modules** (never overwritten by upstream syncs): `ClientInspector`, `ClientImporter`, `ZipInstaller`, `ServerProfile`, `RealmlistManager`, `PatchManager`, `ExeSignatureGate`, custom branding/assets, release config.
+1. **Upstream-compatible core** (keep close to `upstream/octomac`): `AddonCheckout`, `DisplayMatch`, `DllsTxt`, `PEInspector` (extended from `PEVersion`), `MacCrashReport`, `MPQ`, `ToolRunner`, `RuntimeInstaller`, `Theme`, `DisplayView`, `TestSupport`.
+2. **Project-specific modules** (never overwritten by upstream syncs): `ClientInspector`, `ClientImporter`, `ZipInstaller`, `ServerProfile` (`RealmSnapshot`), `RealmlistManager`, `PatchManager`, `ExeSignatureGate`, `Community` (`StarterAddon`, `CommunityMod`, `ClientTweak`), `OctoIsolation`, `SafeFS`, `TweaksView`, custom branding/assets, release config.
 3. **Excluded upstream modules** (do not re-import): `OctoSite`, `AnnouncementsMonitor`, `RealmStatus` (Octo scraper), `ManifestFetcher.officialURL`, `HDModule` Octo/Reforged catalogs, `transmogfix.dll`, `OctoLogin.dll`, `oldClientArchives`.
 
 ---
@@ -54,4 +54,4 @@ To keep upstream merges clean, separate code into:
    - Confirm **MTLd3D regressions** (e.g., `3.2.2` reverted MTLd3D from `0.10.0` back to `v0.7.0`).
    - Confirm **license compliance** — never mirror binaries whose complete corresponding LGPL/GPL source is unpublished (e.g., `Preview3.3.0` arm64 Wine patches `0014`–`0018`), and never bundle `rosettax87` (no license file in repo).
    - Update `THIRD_PARTY_NOTICES.md` and `docs/RUNTIME.md`.
-   - Keep new preview/experimental runtimes (FEX, KosmicKrisp / DXVK 3.1) flagged **Experimental** until tested on physical Apple Silicon macOS with clean Turtle WoW `1.18.1-7272`.
+   - Keep experimental FEX (`Preview3.3.0`) and opt-in DXVK 3.1.1 + KosmicKrisp (`dxvk32.dll`, `20,064,716` B, SHA-256 `2a8f5f76a0332665623c96bef0669f5a8ca2de55297f76cf0fcb00951f1ddfab`) flagged **Experimental** / **Opt-in** until tested on physical Apple Silicon macOS with clean Turtle WoW `1.18.1-7272`. Note that in Tortoise `0.3.0`, `.fex` (`macOS 26.5+`) is the active default runtime while `.rosetta` (`v0.1.1`) is legacy.

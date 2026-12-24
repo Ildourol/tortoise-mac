@@ -64,3 +64,14 @@ Protected assets:
 - **Zero telemetry (strict ban):** Never adopt WoWSilicon's `TelemetryService` (transmits `install_id` and user `realmlist` to `telemetry.wowsilicon.workers.dev`).
 - **License isolation:** Never copy GPL-3.0-or-later Swift source from `upstream/wowsilicon/` into MIT-licensed Tortoise. Never bundle `rosettax87` (no license file present in upstream repo).
 - **Wine bottle path guard:** Reject `/`, `~`, and macOS system directories whenever custom Wine prefix/bottle paths are supported.
+
+---
+
+## 6. `0.2.0`–`0.3.0` Hardening Implemented (`eff9980`)
+
+- **`NetworkDownloader.swift`**: Opens download targets with `O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC` and verifies `fstat` (`S_IFREG`, `st_nlink == 1`) to block symlink/hardlink races.
+- **`Addons.validateCheckout(at:)`**: Synchronously rejects symlinked addon checkout folders and `.git` metadata before reading.
+- **`ZipInstaller.swift`**: Enforces Zip64 underflow/overflow bounds and drains `stderrPipe` safely during `ditto` extraction.
+- **`RealmSnapshot.fetch(_:)` (`ServerProfile.swift`)**: Enforces `NoStatusRedirects`, rejects URLs with `user`/`password`, requires HTTP `200`, and caps response bodies at **64 KiB**.
+- **`RuntimeInstaller.swift`**: `verifiedFEX()` verifies SHA-256 of all 11 critical FEX + `dxvk32.dll` files before activation, and `replaceDirectoryAtomically` uses `renamex_np(..., RENAME_SWAP)` on macOS.
+- **`CommunityMod` & `StarterAddon` (`Community.swift`)**: `CommunityMod` verifies exact size, x86 PE32 DLL (`!isPE32Plus`), and SHA-256, preserves unknown DLLs as `.protected`, and backs up `dlls.txt` and `.previous` binaries; `StarterAddon` verifies pinned `codeload` sizes, SHA-256 digests, and `ZipInstaller.preflight` wrapper folders.

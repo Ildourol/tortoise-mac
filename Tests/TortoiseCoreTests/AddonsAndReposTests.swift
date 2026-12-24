@@ -414,6 +414,111 @@ func clientTweaks() throws {
     #expect(throws: SafeFSError.self) { try ClientTweak.apply("realmList", value: "1", in: dir) }
 }
 
+@Test("StarterAddon rejects unknown URLs, non-empty branches, and occupied destinations")
+func starterAddonGuards() async throws {
+    let addon = StarterAddon.all[0]
+    #expect(StarterAddon.match(addon.address + ".git", branch: "")?.digest == addon.digest)
+    #expect(StarterAddon.match(addon.address, branch: "dev") == nil)
+    #expect(StarterAddon.match("https://github.com/example/UnknownAddon", branch: nil) == nil)
+
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(
+        at: root.appending(path: "Interface/AddOns/\(addon.name)"),
+        withIntermediateDirectories: true
+    )
+    await #expect(throws: CommunityError.occupied) {
+        try await addon.install(in: root)
+    }
+}
+
+@Test("CommunityMod enforces integrity, symlink protection, NUL-byte dlls.txt rejection, and restore guards")
+func communityModGuards() throws {
+    let dir = try TestSupport.makeTempDirectory()
+    let outside = try TestSupport.makeTempDirectory()
+    defer {
+        try? FileManager.default.removeItem(at: dir)
+        try? FileManager.default.removeItem(at: outside)
+    }
+    let mod = CommunityMod.all[0] // ClassicAPI
+
+    // Missing DLL
+    #expect(mod.state(in: dir) == .missing)
+    #expect(!mod.canRestore(in: dir))
+    #expect(throws: CommunityError.integrity) { try mod.setEnabled(true, in: dir) }
+    #expect(throws: CommunityError.integrity) { try mod.restore(in: dir) }
+
+    // Symlinked DLL -> .protected
+    let realDLL = try TestSupport.writeFile("real.dll", content: Data([1, 2, 3]), in: outside)
+    let linkedDLL = dir.appending(path: mod.filename)
+    try FileManager.default.createSymbolicLink(at: linkedDLL, withDestinationURL: realDLL)
+    #expect(mod.state(in: dir) == .protected)
+    #expect(throws: CommunityError.integrity) { try mod.setEnabled(true, in: dir) }
+
+    // Arbitrary regular file -> .protected
+    try FileManager.default.removeItem(at: linkedDLL)
+    _ = try TestSupport.writeFile(mod.filename, content: Data([9, 8, 7]), in: dir)
+    #expect(mod.state(in: dir) == .protected)
+
+    // dlls.txt with NUL byte -> .unsafeList
+    _ = try TestSupport.writeFile("dlls.txt", content: Data("ClassicAPI.dll\0\r\n".utf8), in: dir)
+    #expect(throws: CommunityError.unsafeList) { _ = try mod.active(in: dir) }
+    #expect(throws: CommunityError.unsafeList) { try mod.setEnabled(false, in: dir) }
+
+    // Valid dlls.txt listing the mod -> restore throws .enabled
+    _ = try TestSupport.writeFile("dlls.txt", content: Data("\(mod.filename)\r\n".utf8), in: dir)
+    #expect(try mod.active(in: dir))
+    #expect(throws: CommunityError.enabled) { try mod.restore(in: dir) }
+}
+
+@Test("ClientTweak applies all 5 allowlisted keys, rejects invalid values, and creates missing Config.wtf")
+func clientTweakAllowlistAndCreation() throws {
+    let dir = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let allowlisted = ["gxVSync", "gxTripleBuffer", "hardwareCursor", "cameraSmoothStyle", "showGameTips"]
+    for key in allowlisted {
+        try ClientTweak.apply(key, value: "1", in: dir)
+        #expect(ConfigWtf.value(of: key, in: dir) == "1")
+        try ClientTweak.apply(key, value: "0", in: dir)
+        #expect(ConfigWtf.value(of: key, in: dir) == "0")
+    }
+
+    #expect(throws: SafeFSError.self) {
+        try ClientTweak.apply("gxVSync", value: "2", in: dir)
+    }
+    #expect(ConfigWtf.value(of: "gxVSync", in: dir) == "0")
+}
+
+@Test("Symlinks inside addon directories are ignored by Addons.installed and rejected by SafeFS")
+func addonDirectorySymlinkRejection() throws {
+    let root = try TestSupport.makeTempDirectory()
+    let outside = try TestSupport.makeTempDirectory()
+    defer {
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.removeItem(at: outside)
+    }
+
+    let addonsDir = root.appending(path: "Interface/AddOns")
+    try FileManager.default.createDirectory(at: addonsDir, withIntermediateDirectories: true)
+
+    // Symlinked addon folder is ignored by Addons.installed
+    let outsideAddon = outside.appending(path: "ExternalAddon")
+    _ = try TestSupport.writeFile("ExternalAddon.toc", content: Data("## Title: External\n".utf8), in: outsideAddon)
+    try FileManager.default.createSymbolicLink(at: addonsDir.appending(path: "ExternalAddon"), withDestinationURL: outsideAddon)
+    #expect(Addons.installed(in: root).isEmpty)
+
+    // Symlinked subdirectory inside a regular addon folder is rejected by SafeFS
+    let realAddon = addonsDir.appending(path: "RealAddon")
+    _ = try TestSupport.writeFile("RealAddon.toc", content: Data("## Title: RealAddon\n".utf8), in: realAddon)
+    let outsideSub = outside.appending(path: "sub")
+    _ = try TestSupport.writeFile("file.lua", content: Data("-- lua\n".utf8), in: outsideSub)
+    try FileManager.default.createSymbolicLink(at: realAddon.appending(path: "sub"), withDestinationURL: outsideSub)
+    #expect(throws: SafeFSError.self) {
+        _ = try SafeFS.containedURL(for: "Interface/AddOns/RealAddon/sub/file.lua", in: root)
+    }
+}
+
 @Test("Live community downloads in a disposable client", .enabled(if: ProcessInfo.processInfo.environment["TORTOISE_LIVE_COMMUNITY"] == "1"))
 func liveCommunity() async throws {
     let dir = try TestSupport.makeTempDirectory()

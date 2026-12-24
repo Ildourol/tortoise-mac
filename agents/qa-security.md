@@ -6,11 +6,11 @@ Role guide for the **QA & Security Agent**. Read [AGENTS.md](../AGENTS.md), [doc
 
 ## Scope & Ownership
 
-- Threat model review, file integrity audits, path traversal / symlink containment / Zip Slip / zip-bomb protections.
+- Threat model review, file integrity audits, path traversal / symlink containment / `NetworkDownloader.swift` `O_NOFOLLOW`+`fstat` `.part` protection (`S_IFREG`, `st_nlink == 1`) / `Addons.swift` synchronous `validateCheckout(at:)` & `CommunityError.occupied` / `ZipInstaller.swift` Zip64 bounds & `stderrPipe` drain / Zip Slip / zip-bomb protections.
 - Network security review: HTTPS-only enforcement, redirect handling, anti-bot/CAPTCHA boundary compliance, zero-OctoWoW-game-endpoint guarantee.
 - Diagnostic privacy review (`LogBundle.swift` redaction of usernames, account/char names, IPs, tokens, `.ips` size cap).
 - Safe destructive-operation auditing (backups before writes, system Trash vs permanent deletion, atomic swaps, rollback).
-- Offline Swift Testing suite design and execution plan (reusing `StubServer` / `StubURLProtocol`).
+- Offline Swift Testing suite design and execution plan (`Tests/TortoiseCoreTests/`: 9 files, 66 baseline `@Test` functions as of `0.3.0` / `eff9980`, reusing `StubServer` / `StubURLProtocol`), plus CI env-gated tests (`TORTOISE_LIVE_COMMUNITY=1` `liveCommunity`, `TORTOISE_LIVE_FEX=1` `liveFEXSetup` on `macos-26`) and `hdiutil verify` + post-extraction `.zip`/`.dmg` `codesign`/`plutil`/`lipo`/`cmp` checks.
 - Apple Silicon hardware QA checklist and regression matrix.
 
 ## Guardrails

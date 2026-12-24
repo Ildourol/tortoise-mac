@@ -119,19 +119,19 @@ Legend: `[x]` Done · `[ ]` Pending · `[!]` Blocked / Needs user input or Apple
 - [ ] **P6-08** Record verified Apple Silicon hardware benchmarks and compatibility sign-offs in `docs/TESTING.md` and `docs/CLIENT_COMPATIBILITY.md`.
 
 ### Optional Clean-Room Additions (Inspired by `upstream/wowsilicon` @ `2d383ff`, zero GPL-3.0 code copy)
-- [ ] **P6-W01** Fix `macos-15` Swift 6 CI compiler errors (`Addons.swift:460` `public static let https`, `GameLauncher.swift:93` `.unknownBinary(sha256:size:)`) and verify green `v0.1.0` DMG release.
-- [ ] **P6-W02** Verify the arm64 DMG on physical Apple Silicon after CI packaging, including launch, Rosetta, optional FEX, and Metal HUD.
-- [ ] **P6-W03** Confirm mounted DMG and ZIP checks on the default branch and verify release downloads.
-- [ ] **P6-W02** Add clean-room **Option-as-Alt** toggle (`LeftOptionIsAlt` / `RightOptionIsAlt` under `HKCU\Software\Wine\Mac Driver`).
-- [ ] **P6-W03** Confirm mounted DMG and ZIP checks on the default branch and verify release downloads.
-- [ ] **P6-W03** Add clean-room **`dxvk.conf` (`d3d9.enlargeHardwareCursor`) & `mtld3d.conf` (`cursor.scale`, HDR)** generator for crisp Retina cursors.
-- [ ] **P6-W04** Expose **Spatial Audio & Audio Normalization** toggles writing control files (already wired in `GameLauncher.swift:508-513`).
-- [ ] **P6-W05** Add **custom `KEY=VALUE` env-var editor** (stripping protected keys) and **Wine bottle path safety guard** (reject `/`, `~`, system dirs).
-- [ ] **P6-W06** Add active folder R/W troubleshooting probes and local `os.OSSignposter` launch profiling.
-- [ ] **P6-W07** Evaluate `wowsilicon-audio.exe` device picker, `KosmicKrisp` (macOS 26+), and `libDllLdr.dll` on MacBook Air M4.
+- [x] **P6-W01** Fix `macos-15` Swift 6 CI compiler errors (`Addons.swift:460` `public static let https`, `GameLauncher.swift:93` `.unknownBinary(sha256:size:)`) and verify green DMG release packaging.
+- [ ] **P6-W02** Verify the arm64 DMG on physical Apple Silicon after CI packaging, including launch, Rosetta (`v0.1.1`), FEX (`0.2.x`/`0.3.0`), and Metal HUD.
+- [ ] **P6-W03** Confirm mounted DMG and ZIP checks on the default branch and verify release downloads (`TORTOISE_LIVE_COMMUNITY=1`, `TORTOISE_LIVE_FEX=1` on `macos-26`).
+- [ ] **P6-W04** Add clean-room **Option-as-Alt** toggle (`LeftOptionIsAlt` / `RightOptionIsAlt` under `HKCU\Software\Wine\Mac Driver`).
+- [ ] **P6-W05** Add clean-room **`dxvk.conf` (`d3d9.enlargeHardwareCursor`) & `mtld3d.conf` (`cursor.scale`, HDR)** generator for crisp Retina cursors.
+- [ ] **P6-W06** Expose **Spatial Audio & Audio Normalization** toggles writing control files (already wired in `GameLauncher.swift`).
+- [ ] **P6-W07** Add **custom `KEY=VALUE` env-var editor** (stripping protected keys) and **Wine bottle path safety guard** (reject `/`, `~`, system dirs).
+- [ ] **P6-W08** Add active folder R/W troubleshooting probes and local `os.OSSignposter` launch profiling.
+- [ ] **P6-W09** Evaluate `wowsilicon-audio.exe` device picker, `KosmicKrisp` (macOS 26+), and `libDllLdr.dll` on MacBook Air M4.
 ## FEX preview
 - [ ] Verify first Play, DXVK, cursor size, Metal HUD and frame times on macOS 26.5+ without Rosetta.
 ## 0.2.1
 - [ ] Verify actual gameplay, performance and cursor sizing on Apple Silicon using a compatible local client.
 ## 0.3.0
-- [ ] Verify optional mods and settings with a real Turtle 1.18.1 client on an authorized server. Do not advertise in-game compatibility based on file checks.
+- [x] Sync root docs (`AGENTS.md`, `README.md`, `ROADMAP.md`, `TASKS.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`) and `agents/*.md` to `0.3.0` (`eff9980`).
+- [ ] Verify optional mods, starter addons, `Tweaks`, `RealmSnapshot`, and `swift test` (66+ tests) with a real Turtle 1.18.1 client on Apple Silicon and an authorized server. Do not advertise in-game compatibility based on file checks.

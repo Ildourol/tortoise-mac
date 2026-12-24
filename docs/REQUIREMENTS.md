@@ -52,10 +52,10 @@ Consolidated functional and non-functional requirements for the custom standalon
 - Disable OctoWoW game client installation, client manifests (`client.torrent`), automatic game updates, game file downloads, patch-list synchronization, automatic MPQ installation, automatic executable replacement, and OctoWoW-based client repairs.
 - Disable/remove OctoWoW realm status scraping and forum announcement scraping from core flows.
 - Separate game client updates completely from optional launcher self-updates.
-- Optional launcher self-updates target only the project's own future release repository (`TBD`), independently toggleable.
+- Optional launcher self-updates target only Tortoise's GitHub release feed (`https://api.github.com/repos/Ildourol/tortoise-mac/releases/latest`), independently toggleable.
 
 ### FR-05 — Addon Management & Decoupling (Phase 4)
-- Preserve compatible addon capabilities: catalog browsing, search, install/update/remove, git repository imports (HTTPS), favorites, version management, saved-settings cleanup option.
+- Preserve compatible addon capabilities: catalog browsing, search, install/update/remove, git repository imports (HTTPS), favorites, version management, saved-settings cleanup option, plus five pinned GitHub `codeload` starter addons (`StarterAddon` in `Community.swift`) for Macs without Git.
 - Support custom addon repositories (additional JSON catalogs and direct HTTPS git URLs).
 - Decouple addon services strictly from game installation and update services.
 - Never execute `git` inside an addon folder (preserve `AddonCheckout.swift` data-only reader).
@@ -68,15 +68,16 @@ Consolidated functional and non-functional requirements for the custom standalon
 - Respect the client's actual MPQ naming and loading conventions (verify against Turtle WoW 1.18.1 `Data/` directory).
 
 ### FR-07 — Apple Silicon Runtime & Performance (Phase 3)
-- Retain compatible OctoMac/WoWSilicon components: Wine, Rosetta 2 (default), experimental FEX (macOS 26.5+ gated), native ARM64 Wine evaluation, DXVK/D9VK (where applicable), MTLd3D, MoltenVK, KosmicKrisp evaluation, `x87sidecar`, `winerosetta.dll` (where needed).
-- Retain display/power controls: Retina support, display scaling, cursor scaling (via renderer/D9VK), Metal performance HUD, FPS limits, battery-aware FPS cap, fullscreen/windowed/maximized modes.
-- Select runtimes based on macOS version and CPU architecture (Apple Silicon vs Intel).
+- **0.3.0 default**: Experimental **FEX + arm64 Wine 11.13 (`r18`)** on Apple Silicon macOS **26.5+**, with Metal (`MTLd3D`) default and opt-in pinned `DXVK 3.1.1 + KosmicKrisp` (`dxvk32.dll`, UserDefaults key `fexRendererV2`).
+- **Legacy baseline (`v0.1.1`)**: **Rosetta 2 + x86_64 Wine 11.13 (`r17`)** + `x87sidecar` v1.7.0 + optional `winerosetta.dll` / D9VK 1.10.3 for macOS 15 through 26.4 (`.rosetta` is marked legacy in `RuntimeConfig.swift` on `main`).
+- Retain display/power controls: Retina support, display scaling, cursor scaling, Metal performance HUD, FPS limits, battery-aware FPS cap (`DisplayOptions.recommended`), fullscreen/windowed/maximized modes.
+- Select/gate runtimes based on macOS version and CPU architecture (Apple Silicon vs Intel).
 - Never mark experimental components stable before physical Apple Silicon testing.
 
 ### FR-08 — User Interface & Branding (Phase 5)
-- Replace OctoWoW game branding and server info with standalone project identity (`TBD`).
-- Provide all 11 screens: Play, Client Installation, Server Configuration, Addons, Mods, Custom Patches, Graphics & Performance, Runtime Selection, Settings, Diagnostics, About & Credits.
-- Play screen displays selected server, client installation/verification status, and active runtime configuration.
+- Rebrand with standalone **`Tortoise`** identity (`org.tortoise.launcher`, `Tortoise/0.3`).
+- Provide the 10 sidebar screens (`ContentView.swift`, `⌘1`–`⌘0`): **Play**, **Addons**, **Mods**, **Patches**, **Tweaks** (`TweaksView.swift`), **Display**, **Settings**, **Server**, **Diagnostics**, **About**.
+- Play screen displays selected server, optional opt-in `RealmSnapshot` status (button-click only), client installation/verification status, and active runtime configuration.
 
 ### FR-09 — Build, Distribution & Upstream Sync (Phase 5)
 - Reproducible Apple Silicon app build producing standalone `.app`, downloadable `.zip` and `.dmg`, SHA-256 checksums, and release notes.

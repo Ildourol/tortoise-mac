@@ -8,8 +8,8 @@ Role guide for the **Integration Agent**. Read [AGENTS.md](../AGENTS.md), [docs/
 
 - Complete isolation/removal of OctoWoW game services (`dl.octowow.st`, `play.octowow.st`, `octowow.st/forum/octonews.php`, `octowow.st/` realm status scraper, `patch-O.mpq`, `OctoLogin.dll`).
 - Decoupling launcher self-update feeds from game client updates and addon/mod checks; pointing optional self-updates at the project's own future release repo.
-- Server profile configuration (`ServerProfile`: name, host/IP, optional auth port, client directory, optional status endpoint) and `RealmlistManager` (backup, apply, restore, patchlist/Config.wtf audit).
-- Preserving and isolating addon workflows (`Addons`, `AddonCheckout`, `AddonInfo`, `FavoriteAddons`) and adding custom addon repository support.
+- Server profile configuration (`ServerProfile`: name, host/IP, optional auth port, client directory, optional status endpoint), `RealmSnapshot.fetch(_:)` (opt-in button-click only, no background polling, `NoStatusRedirects`, 64 KiB cap, HTTPS default with local opt-in HTTP for LAN/loopback only, no Octo hosts, no credentials), and `RealmlistManager` (backup, apply, restore, patchlist/Config.wtf audit).
+- Preserving and isolating addon workflows (`Addons` with synchronous `validateCheckout(at:)` rejecting symlinks, `CommunityError.occupied` protection, `.toc` check, and rollback preservation; `AddonCheckout`, `AddonInfo`, `FavoriteAddons`), custom addon repositories, and `StarterAddon` (5 pinned GitHub `codeload` snapshots in `Community.swift` with `ZipInstaller.preflight` + `.toc` check when Git is unavailable).
 - Enforcing HTTPS-only policies (with explicit opt-in only if a local-LAN status endpoint uses plain HTTP).
 
 ## Guardrails

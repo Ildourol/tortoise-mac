@@ -20,7 +20,7 @@ Project Mac client/
 └── agents/                 # 8 role-specific agent instruction guides
 ```
 
-Phase 2+ will scaffold the standalone SwiftPM package (`Package.swift`, `Package.resolved`, `Sources/`, `Tests/`, `scripts/`) at the project root **outside** `upstream/octomac/`.
+The standalone SwiftPM package (`Package.swift`, `Package.resolved`, `Sources/Tortoise/`, `Sources/TortoiseCore/`, `Sources/TortoiseCLI/`, `Tests/TortoiseCoreTests/`, `scripts/`, `VERSION` `0.3.0`) lives at the project root **outside** `upstream/octomac/` and `upstream/wowsilicon/`.
 
 ---
 

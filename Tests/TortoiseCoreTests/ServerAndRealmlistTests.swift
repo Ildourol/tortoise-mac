@@ -70,5 +70,55 @@ func statusDocument() throws {
     let report = try RealmSnapshot.decode(Data(#"{"online":true,"players":42,"announcement":"Welcome"}"#.utf8))
     #expect(report.online && report.players == 42)
     #expect(throws: URLError.self) { try RealmSnapshot.decode(Data(#"{"online":true,"players":-1}"#.utf8)) }
+    let tooLong = String(repeating: "a", count: 501)
+    #expect(throws: URLError.self) {
+        try RealmSnapshot.decode(Data(#"{"online":true,"announcement":"\#(tooLong)"}"#.utf8))
+    }
+    #expect(throws: DecodingError.self) {
+        try RealmSnapshot.decode(Data(#"{"players":42}"#.utf8))
+    }
     #expect(throws: URLError.self) { try RealmSnapshot.decode(Data(repeating: 0, count: 65537)) }
+}
+
+@Test("RealmSnapshot.fetch rejects embedded credentials before making any network request")
+func statusFetchRejectsEmbeddedCredentials() async {
+    let profile = ServerProfile(
+        name: "Creds",
+        host: "server.example.invalid",
+        clientDirectory: URL(fileURLWithPath: "/tmp/client"),
+        statusEndpoint: URL(string: "https://user:pass@server.example.invalid/status.json")!
+    )
+    await #expect(throws: URLError.self) {
+        _ = try await RealmSnapshot.fetch(profile)
+    }
+}
+
+@Test("ConfigWtf preserves CRLF line endings, trailing newline state, and returns false on no-op")
+func configWtfCRLFAndNoOp() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let initial = "SET gxResolution \"1920x1080\"\r\nSET gxVSync \"0\"\r\n"
+    let configURL = try TestSupport.writeFile("WTF/Config.wtf", content: Data(initial.utf8), in: root)
+
+    // No-op when value already matches
+    let noOp = try ConfigWtf.set("gxVSync", to: "0", in: root)
+    #expect(!noOp)
+    #expect(try String(contentsOf: configURL, encoding: .utf8) == initial)
+
+    // Update existing key preserves CRLF and trailing newline
+    let updated = try ConfigWtf.set("gxVSync", to: "1", in: root)
+    #expect(updated)
+    #expect(try String(contentsOf: configURL, encoding: .utf8) == "SET gxResolution \"1920x1080\"\r\nSET gxVSync \"1\"\r\n")
+
+    // Add new key preserves CRLF and trailing newline
+    let added = try ConfigWtf.set("hardwareCursor", to: "1", in: root)
+    #expect(added)
+    #expect(try String(contentsOf: configURL, encoding: .utf8) == "SET gxResolution \"1920x1080\"\r\nSET gxVSync \"1\"\r\nSET hardwareCursor \"1\"\r\n")
+
+    // File without trailing newline preserves absence of trailing newline
+    let noTrailing = "SET gxVSync \"0\"\r\nSET gxWindow \"1\""
+    _ = try TestSupport.writeFile("WTF/Config.wtf", content: Data(noTrailing.utf8), in: root)
+    #expect(try ConfigWtf.set("gxWindow", to: "0", in: root))
+    #expect(try String(contentsOf: configURL, encoding: .utf8) == "SET gxVSync \"0\"\r\nSET gxWindow \"0\"")
 }

@@ -6,8 +6,8 @@ Role guide for the **Architecture Agent**. Read [AGENTS.md](../AGENTS.md), [TASK
 
 ## Scope & Ownership
 
-- SwiftPM package structure (`Package.swift`, `Package.resolved`, targets, product names).
-- Core library / app / CLI module boundaries.
+- SwiftPM package structure (`Package.swift`, `Package.resolved`, targets, product names: `TortoiseCore`, `TortoiseApp` in `Sources/Tortoise/`, `tortoise` in `Sources/TortoiseCLI/`, `TortoiseCoreTests` in `Tests/TortoiseCoreTests/`).
+- Core library / app / CLI module boundaries (`TortoiseCore` has 30 Swift files incl. `Community.swift`; `TortoiseApp` has 14 Swift files incl. `TweaksView.swift`; `Tests/TortoiseCoreTests/` has 9 files with 66 baseline `@Test` functions as of `0.3.0` / `eff9980`).
 - Protocol boundaries isolating external services (`AddonCatalogProvider`, `ServerStatusProvider`, `PatchCatalogProvider`, `ClientSource`, `ReleaseFeedProvider`).
 - Upstream reuse vs isolation strategy for `upstream/octomac/`.
 - Dependency rules (zero third-party deps in core library; pinned CLI deps only).

@@ -6,7 +6,8 @@ Role guide for the **Client Management Agent**. Read [AGENTS.md](../AGENTS.md), 
 
 ## Scope & Ownership
 
-- Local client installation & import: existing folder import, user-supplied ZIP archive extraction, copy to chosen directory (including external SSDs).
+- Local client installation & import: existing folder import, user-supplied ZIP archive extraction (`ZipInstaller` with Zip64 underflow/overflow bounds hardening and `stderrPipe` drain before `waitUntilExit()`), copy to chosen directory (including external SSDs).
+- Client config & state preservation: `ConfigWtf`/`DllsTxt`/`RealmlistManager`/`DisplayMatch` Windows `\r\n`/CR (`\.isNewline`) parsing, `clearWDBBeforeLaunch = false` by default, `RealmlistManager.ensureOriginalBackups` for `ClientTweak`, and `.tortoise/backups/mods` for `CommunityMod`.
 - Client detection, `ClientInspector` (PE32 header/arch, version resource, build string, SHA-256, `Data/` inventory), disk-space checks, progress reporting, cancellation.
 - Integrity verification using SHA-256 manifests created at import, plus repair of launcher-managed files only.
 - Clean launcher uninstallation (leaving user's game client intact unless explicitly requested).
