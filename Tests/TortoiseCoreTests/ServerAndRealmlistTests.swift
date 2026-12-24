@@ -143,7 +143,7 @@ func configWtfCRLFAndNoOp() throws {
     _ = try TestSupport.writeFile("WTF/Config.wtf", content: Data(withBOM.utf8), in: root)
     #expect(ConfigWtf.value(of: "realmList", in: root) == "old.example.invalid")
     #expect(try ConfigWtf.set("realmList", to: "new.example.invalid", in: root))
-    #expect(try String(contentsOf: configURL, encoding: .utf8) == "\u{FEFF}SET realmList \"new.example.invalid\"\r\nSET gxVSync \"1\"\r\n")
+    #expect(try Data(contentsOf: configURL) == Data("\u{FEFF}SET realmList \"new.example.invalid\"\r\nSET gxVSync \"1\"\r\n".utf8))
 }
 
 @Test("RealmlistManager handles tab-separated directives, Latin-1 comments, and Config.wtf patchlist in matchesProfile")
@@ -201,7 +201,7 @@ func profileCorrectsDuplicateOverrides() throws {
     _ = try RealmlistManager.apply(profile, to: root)
     let after = try RealmlistManager.audit(in: root, expectedProfile: profile)
     #expect(after.matchesProfile == true)
-    #expect(try String(contentsOf: realm, encoding: .utf8).hasPrefix("\u{FEFF}; disabled-by-tortoise: "))
+    #expect(try Data(contentsOf: realm).starts(with: "\u{FEFF}; disabled-by-tortoise: ".utf8))
     let expected = comment + Data("SET realmList \"custom.example.invalid\"\r\nSET realmList \"custom.example.invalid\"\r\nSET patchlist \"\"\r\nSET patchlist \"\"".utf8)
     #expect(try Data(contentsOf: config) == expected)
 }

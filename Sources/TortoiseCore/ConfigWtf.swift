@@ -18,7 +18,10 @@ public enum ConfigWtf {
             throw SafeFSError.invalidPath(file.lastPathComponent)
         }
         let data = try Data(contentsOf: file)
-        if let utf8 = String(data: data, encoding: .utf8) {
+        // Decode the marker separately so Foundation cannot consume it on newer systems.
+        let hasBOM = data.starts(with: [0xEF, 0xBB, 0xBF])
+        if let decoded = String(data: data.dropFirst(hasBOM ? 3 : 0), encoding: .utf8) {
+            let utf8 = hasBOM ? "\u{FEFF}" + decoded : decoded
             return (utf8, .utf8)
         }
         guard let latin1 = String(data: data, encoding: .isoLatin1) else {
