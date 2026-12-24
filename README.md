@@ -59,6 +59,10 @@ open build/Tortoise.app
 scripts/package-release.sh --dmg
 ```
 
+The SwiftPM GUI product is `TortoiseApp` so its build output stays distinct from `tortoise` on case-insensitive volumes. Packaging installs it as `Tortoise.app/Contents/MacOS/Tortoise`.
+
+If GitHub reports that no runner acquired a job, use **Actions → Build & Release → Run workflow** on a branch. Choose `macos-15-intel` to run tests on Intel and cross-compile the app for arm64, or select `macos-26` for native Apple Silicon. Download the workflow artifact after the checks pass. Branch runs do not publish releases.
+
 A headless CLI (`tortoise`) is also included:
 
 ```bash

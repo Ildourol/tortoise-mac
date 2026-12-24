@@ -60,7 +60,7 @@ public enum ZipInstaller {
             case .specialFileNotAllowed(let name): "ZIP contains a special non-regular file (blocked): \(name)"
             case .exceedsTotalSizeLimit(let bytes): "ZIP uncompressed size exceeds safety limit (\(bytes) bytes)."
             case .suspiciousCompressionRatio(let name, let ratio):
-                "ZIP entry \(name) has suspicious compression ratio (\(Int(ratio))x)."
+                "ZIP entry \(name) has suspicious compression ratio (\(ratio)x)."
             case .extractionFailed(let msg): "ZIP extraction failed: \(msg)"
             }
         }
@@ -104,7 +104,7 @@ public enum ZipInstaller {
             let locInTail = eocdIdx - 20
             guard locInTail >= 0, u32(tail, at: locInTail) == 0x0706_4B50,
                   let z64Off = u64(tail, at: locInTail + 8),
-                  z64Off + 56 <= UInt64(fileSize)
+                  fileSize >= 56, z64Off <= UInt64(fileSize - 56)
             else { throw ZipError.truncatedCentralDirectory }
             try handle.seek(toOffset: z64Off)
             guard let z64Data = try handle.read(upToCount: 56), z64Data.count == 56 else {
@@ -127,7 +127,7 @@ public enum ZipInstaller {
         guard entryCount <= limits.maxEntries else {
             throw ZipError.tooManyEntries(entryCount)
         }
-        guard cdSize <= maxCDBytes, cdOffset + cdSize <= UInt64(fileSize) else {
+        guard cdSize <= maxCDBytes, cdSize <= UInt64(fileSize), cdOffset <= UInt64(fileSize) - cdSize else {
             throw ZipError.truncatedCentralDirectory
         }
         try handle.seek(toOffset: cdOffset)
@@ -163,7 +163,7 @@ public enum ZipInstaller {
         if entryCount == 0xFFFF || cdOffset32 == 0xFFFF_FFFF || cdSize32 == 0xFFFF_FFFF {
             let loc = eocd - 20
             guard loc >= 0, u32(bytes, at: loc) == 0x0706_4B50,
-                  let z64Off = u64(bytes, at: loc + 8), z64Off + 56 <= UInt64(bytes.count),
+                  let z64Off = u64(bytes, at: loc + 8), bytes.count >= 56, z64Off <= UInt64(bytes.count - 56),
                   u32(bytes, at: Int(z64Off)) == 0x0606_4B50,
                   let zEntries = u64(bytes, at: Int(z64Off) + 32),
                   let zCDSize = u64(bytes, at: Int(z64Off) + 40),
@@ -178,7 +178,7 @@ public enum ZipInstaller {
         guard entryCount <= limits.maxEntries else {
             throw ZipError.tooManyEntries(entryCount)
         }
-        guard cdOffset >= 0, cdSize >= 0, cdOffset + cdSize <= bytes.count else {
+        guard cdOffset >= 0, cdSize >= 0, cdOffset <= bytes.count - cdSize else {
             throw ZipError.truncatedCentralDirectory
         }
         return try parseCentralDirectory(Array(bytes[cdOffset..<(cdOffset + cdSize)]), entryCount: entryCount, limits: limits)
@@ -329,9 +329,11 @@ public enum ZipInstaller {
         let stderrPipe = Pipe()
         proc.standardError = stderrPipe
         try proc.run()
+        // Drain while ditto runs so a full diagnostic pipe cannot stall extraction.
+        let diagnostics = stderrPipe.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
         guard proc.terminationStatus == 0 else {
-            let errText = String(decoding: stderrPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let errText = String(decoding: diagnostics, as: UTF8.self)
             throw ZipError.extractionFailed(errText.trimmingCharacters(in: .whitespacesAndNewlines))
         }
 

@@ -4,6 +4,14 @@ import Testing
 
 @Suite("ServerProfile and RealmlistManager")
 struct ServerAndRealmlistTests {
+    @Test("DLL entries preserve Windows and Unix line endings", arguments: ["\r\n", "\n"])
+    func dllLineEndings(newline: String) {
+        let data = Data(["# comment", "one.dll", "two.dll", ""].joined(separator: newline).utf8)
+        let parsed = DllsTxt.parse(data)
+        #expect(parsed.activeEntries == ["one.dll", "two.dll"])
+        #expect(parsed.encode() == data)
+    }
+
     @Test("ServerProfile rejects OctoWoW hosts and invalid ports")
     func profileValidation() {
         let root = URL(fileURLWithPath: "/tmp/client")

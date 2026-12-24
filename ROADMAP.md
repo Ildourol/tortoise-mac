@@ -69,6 +69,7 @@ Phased plan for building the standalone, open-source macOS launcher based on Oct
 - Ensure Play screen prominently displays selected server, client verification status, and active runtime configuration.
 - Decouple launcher self-update toggle from addon/mod/patch checks; support configurable release repository URL (HTTPS-only) and optional disable mode.
 - Add DMG + ZIP reproducible packaging, SHA-256 checksums, build-leak checks, hardened runtime/entitlements templates, Developer ID signing & notarization documentation, and release workflow.
+- Validate cross-compiled arm64 artifacts on Apple Silicon before declaring runtime compatibility.
 
 ---
 

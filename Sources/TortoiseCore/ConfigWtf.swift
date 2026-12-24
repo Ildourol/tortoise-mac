@@ -18,8 +18,7 @@ public enum ConfigWtf {
     }
 
     public static func value(of key: String, inText text: String) -> String? {
-        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = rawLine.hasSuffix("\r") ? rawLine.dropLast() : rawLine
+        for line in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             if let parsed = parse(line), parsed.key.caseInsensitiveCompare(key) == .orderedSame {
                 return parsed.value
             }
@@ -33,8 +32,7 @@ public enum ConfigWtf {
               let text = try? String(contentsOf: file, encoding: .utf8)
         else { return [:] }
         var result: [String: String] = [:]
-        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = rawLine.hasSuffix("\r") ? rawLine.dropLast() : rawLine
+        for line in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             if let parsed = parse(line) {
                 result[parsed.key] = parsed.value
             }
@@ -49,10 +47,8 @@ public enum ConfigWtf {
         let file = try url(in: clientRoot)
         let existing = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
         let newline = existing.contains("\r\n") ? "\r\n" : "\n"
-        let hadTrailingNewline = existing.hasSuffix("\n")
-        var lines: [String] = existing.isEmpty ? [] : existing.split(separator: "\n", omittingEmptySubsequences: false).map {
-            $0.hasSuffix("\r") ? String($0.dropLast()) : String($0)
-        }
+        let hadTrailingNewline = existing.last?.isNewline == true
+        var lines: [String] = existing.isEmpty ? [] : existing.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
         if hadTrailingNewline, lines.last == "" { lines.removeLast() }
 
         let updatedLine = "SET \(key) \"\(value)\""

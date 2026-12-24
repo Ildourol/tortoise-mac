@@ -72,8 +72,7 @@ public enum RealmlistManager {
         var rlValue: String?
         var patchlists: [String] = []
         if let rlText {
-            for raw in rlText.split(separator: "\n", omittingEmptySubsequences: false) {
-                let line = raw.hasSuffix("\r") ? raw.dropLast() : raw
+            for line in rlText.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
                 if trimmed.isEmpty || trimmed.hasPrefix("#") || trimmed.hasPrefix(";") { continue }
                 let lower = trimmed.lowercased()
@@ -120,10 +119,8 @@ public enum RealmlistManager {
         let realmlistURL = try SafeFS.containedURL(for: "realmlist.wtf", in: clientRoot)
         let existing = (try? String(contentsOf: realmlistURL, encoding: .utf8)) ?? ""
         let newline = existing.contains("\r\n") ? "\r\n" : (existing.isEmpty ? "\r\n" : "\n")
-        let hadTrailing = existing.isEmpty || existing.hasSuffix("\n")
-        var lines: [String] = existing.isEmpty ? [] : existing.split(separator: "\n", omittingEmptySubsequences: false).map {
-            $0.hasSuffix("\r") ? String($0.dropLast()) : String($0)
-        }
+        let hadTrailing = existing.isEmpty || existing.last?.isNewline == true
+        var lines: [String] = existing.isEmpty ? [] : existing.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
         if !existing.isEmpty && hadTrailing && lines.last == "" { lines.removeLast() }
 
         let desiredLine = "set realmlist \(profile.formattedAddress)"

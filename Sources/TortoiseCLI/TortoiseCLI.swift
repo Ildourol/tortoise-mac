@@ -678,7 +678,7 @@ struct DiagnosticsCommand: ParsableCommand {
 
 private func parseD9VK(_ raw: String) -> D9VKPolicy? {
     switch raw.lowercased() {
-    case "none": .none
+    case "none": D9VKPolicy.none
     case "existing": .useExistingIfPinned
     case "deploy": .deployFromKit
     default: nil
@@ -687,7 +687,7 @@ private func parseD9VK(_ raw: String) -> D9VKPolicy? {
 
 private func parseWineRosetta(_ raw: String) -> WineRosettaPolicy? {
     switch raw.lowercased() {
-    case "none": .none
+    case "none": WineRosettaPolicy.none
     case "deploy": .deployToMods
     default: nil
     }

@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Release build and archive safety
+- Parse Windows line endings in client files and honor explicit CLI none choices for D9VK and WineRosetta.
+- Separate GUI and CLI SwiftPM outputs and restore executable script modes. Allow macOS runner selection, target arm64 explicitly, and verify the image and checksums.
+- Reject overflowing ZIP64 offsets, handle infinite compression ratios in diagnostics, and drain extraction errors before waiting for ditto.
+
 ### Fixed & Added — WoWSilicon Reference Audit + Swift 6 CI Fixes (2026-12-24)
 - Cloned `https://github.com/WoWSilicon/WoWSilicon` (`2d383ff`) into read-only gitignored `upstream/wowsilicon/` and completed two parallel `agy` audits covering patches `0001`–`0013`, runtime/x87sidecar locks, DXVK 3.1/KosmicKrisp, `wowsilicon-audio.c`, release notes `3.0.0`–`3.2.2`, Swift services, and patching resources.
 - Updated `AGENTS.md`, `agents/{runtime,compatibility,architecture}.md`, `docs/{RUNTIME,UPSTREAM_SYNC,SECURITY}.md`, `THIRD_PARTY_NOTICES.md`, and `TASKS.md` with:

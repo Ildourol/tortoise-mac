@@ -4,6 +4,30 @@ import Testing
 
 @Suite("Folder Import, IntegrityManifest, ZipInstaller, and Uninstall")
 struct ImportAndZipTests {
+    @Test("Reject out-of-range ZIP64 locators in memory and on disk")
+    func invalidLocator() throws {
+        var bytes = [UInt8](repeating: 0, count: 42)
+        TestSupport.putU32(&bytes, 0, 0x0706_4B50)
+        for index in 8..<16 { bytes[index] = 0xff }
+        TestSupport.putU32(&bytes, 20, 0x0605_4B50)
+        TestSupport.putU16(&bytes, 30, 0xffff)
+        let root = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = try TestSupport.writeFile("invalid.zip", content: Data(bytes), in: root)
+        #expect(throws: ZipInstaller.ZipError.truncatedCentralDirectory) {
+            try ZipInstaller.preflight(data: bytes)
+        }
+        #expect(throws: ZipInstaller.ZipError.truncatedCentralDirectory) {
+            try ZipInstaller.preflight(archiveURL: url)
+        }
+    }
+
+    @Test("A zero compressed size produces a printable error")
+    func infiniteRatioDiagnostic() {
+        let error = ZipInstaller.ZipError.suspiciousCompressionRatio("payload", .infinity)
+        #expect(error.localizedDescription.contains("payload"))
+    }
+
     @Test("Folder copy leaves source untouched, verifies copy, and reports unexpected files")
     func folderCopyAndVerify() throws {
         let src = try TestSupport.makeTempDirectory(prefix: "tortoise-src")

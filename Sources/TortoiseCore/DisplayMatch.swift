@@ -206,7 +206,7 @@ public extension GameLauncher {
               let text = try? String(contentsOf: registry, encoding: .utf8)
         else { return false }
         var inMacDriver = false
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        for line in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             let trimmed = line.hasSuffix("\r") ? line.dropLast() : line
             if trimmed.hasPrefix("[") {
                 inMacDriver = trimmed.lowercased().hasPrefix(#"[software\\wine\\mac driver]"#)

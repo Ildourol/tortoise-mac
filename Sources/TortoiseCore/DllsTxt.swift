@@ -29,10 +29,8 @@ public struct DllsTxt: Sendable, Equatable {
             return DllsTxt(lines: [], hasBOM: hasBOM, newline: "\r\n", hasTrailingNewline: false)
         }
         let newline = text.contains("\r\n") ? "\r\n" : "\n"
-        let hasTrailing = text.hasSuffix("\n")
-        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map {
-            $0.hasSuffix("\r") ? String($0.dropLast()) : String($0)
-        }
+        let hasTrailing = text.last?.isNewline == true
+        var lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
         if hasTrailing, lines.last == "" { lines.removeLast() }
         return DllsTxt(lines: lines, hasBOM: hasBOM, newline: newline, hasTrailingNewline: hasTrailing)
     }
