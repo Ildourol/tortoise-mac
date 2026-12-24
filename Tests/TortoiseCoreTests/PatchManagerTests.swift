@@ -356,7 +356,7 @@ struct PatchManagerTests {
 
 private final class PatchStubURLProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
-    private static var responses: [URL: Data] = [:]
+    nonisolated(unsafe) private static var responses: [URL: Data] = [:]
 
     static func register(_ url: URL, data: Data) {
         lock.withLock { responses[url] = data }
