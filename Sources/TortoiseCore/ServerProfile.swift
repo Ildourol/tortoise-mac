@@ -75,7 +75,7 @@ public struct ServerProfile: Codable, Sendable, Equatable, Identifiable {
         }
         if let statusEndpoint,
            !OctoIsolation.isAllowedStatusEndpoint(statusEndpoint, allowInsecureLocal: allowInsecureLocalStatus) {
-            throw ServerProfileError.invalidStatusEndpoint(statusEndpoint.absoluteString)
+            throw ServerProfileError.invalidStatusEndpoint(statusEndpoint.host ?? "unknown host")
         }
     }
 }

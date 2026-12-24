@@ -104,7 +104,7 @@ func statusFetchRejectsEmbeddedCredentials() async {
         clientDirectory: URL(fileURLWithPath: "/tmp/client"),
         statusEndpoint: URL(string: "https://user:pass@server.example.invalid/status.json")!
     )
-    await #expect(throws: URLError.self) {
+    await #expect(throws: ServerProfileError.invalidStatusEndpoint("server.example.invalid")) {
         _ = try await RealmSnapshot.fetch(profile)
     }
 }
