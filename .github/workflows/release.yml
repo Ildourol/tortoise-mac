@@ -11,19 +11,19 @@ on:
       runner:
         description: macOS runner (Intel cross-compiles for arm64)
         type: choice
-        default: macos-15-intel
+        default: macos-15
         options: [macos-15, macos-26, macos-15-intel]
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-${{ github.ref }}-${{ inputs.runner || 'macos-15-intel' }}
+  group: build-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
   cancel-in-progress: true
 
 jobs:
   build-dmg:
-    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -35,6 +35,10 @@ jobs:
 
       - name: Run offline test suite
         run: swift test
+
+      - name: Test FEX setup on a compatible native runner
+        if: inputs.runner == 'macos-26'
+        run: TORTOISE_LIVE_FEX=1 swift test --filter liveFEXSetup
 
       - name: Build Tortoise.app and package DMG + ZIP
         run: |

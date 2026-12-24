@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Network errors for Tortoise runtime downloads and optional feeds (zero OctoWoW branding).
@@ -109,7 +110,9 @@ public struct HTTPDownloader: Sendable {
         var attempt = 0
         while true {
             attempt += 1
-            var have = SafeFileInfo(lstatAt: part)?.size ?? 0
+            let partial = SafeFileInfo(lstatAt: part)
+            if let partial, !partial.isRegularFile { throw SafeFSError.invalidPath(part.lastPathComponent) }
+            var have = partial?.size ?? 0
             if let expectedSize, have > expectedSize {
                 try? fm.removeItem(at: part)
                 have = 0
@@ -249,12 +252,19 @@ private final class StreamingDelegate: NSObject, URLSessionDataDelegate, @unchec
     ) {
         do {
             let start = try startOffset(for: response)
-            let fm = FileManager.default
-            if !fm.fileExists(atPath: part.path(percentEncoded: false)) {
-                fm.createFile(atPath: part.path(percentEncoded: false), contents: nil)
+            let descriptor = part.withUnsafeFileSystemRepresentation { path -> Int32 in
+                guard let path else { return -1 }
+                return Darwin.open(path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
             }
-            let handle = try FileHandle(forWritingTo: part)
+            guard descriptor >= 0 else { throw SafeFSError.invalidPath(part.lastPathComponent) }
+            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            var info = stat()
+            guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                  info.st_nlink == 1, start == 0 || info.st_size == start else {
+                throw SafeFSError.invalidPath(part.lastPathComponent)
+            }
             try handle.truncate(atOffset: UInt64(start))
+            try handle.seek(toOffset: UInt64(start))
             lock.withLock {
                 self.handle = handle
                 written = start

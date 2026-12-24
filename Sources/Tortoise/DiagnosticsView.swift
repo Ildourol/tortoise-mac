@@ -28,7 +28,6 @@ struct DiagnosticsView: View {
 
                     Section {
                         LabeledContent("Wine r18 (FEX, Experimental)", value: diag.wineFexInstalled ? (diag.fexPrefixReady ? "Installed · Prefix ready" : "Installed · Prefix not initialized") : "Not installed")
-                        LabeledContent("Optional Kit Files", value: diag.installedKitFiles.isEmpty ? "None" : diag.installedKitFiles.joined(separator: ", "))
                     } header: {
                         PanelTitle("Runtime Status")
                     }

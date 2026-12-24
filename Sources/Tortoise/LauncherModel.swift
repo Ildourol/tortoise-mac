@@ -1,3 +1,4 @@
+import Metal
 import AppKit
 import Foundation
 import Observation
@@ -36,10 +37,7 @@ final class LauncherModel {
     private enum Keys {
         static let clientFolder = "clientFolder"
         static let selectedServerID = "selectedServerID"
-        static let runtime = "runtime"
-        static let renderer = "renderer"
-        static let d9vkPolicy = "d9vkPolicy"
-        static let wineRosettaPolicy = "wineRosettaPolicy"
+        static let renderer = "fexRendererV2"
         static let useVanillaFixes = "useVanillaFixesIfPresent"
         static let clearWDB = "clearWDBBeforeLaunch"
         static let metalHUD = "metalHUD"
@@ -87,12 +85,6 @@ final class LauncherModel {
     var renderer: Renderer {
         didSet { defaults.set(renderer.rawValue, forKey: Keys.renderer) }
     }
-    var d9vkPolicy: D9VKPolicy {
-        didSet { defaults.set(d9vkPolicy.rawValue, forKey: Keys.d9vkPolicy) }
-    }
-    var wineRosettaPolicy: WineRosettaPolicy {
-        didSet { defaults.set(wineRosettaPolicy.rawValue, forKey: Keys.wineRosettaPolicy) }
-    }
     var useVanillaFixesIfPresent: Bool {
         didSet { defaults.set(useVanillaFixesIfPresent, forKey: Keys.useVanillaFixes) }
     }
@@ -110,9 +102,7 @@ final class LauncherModel {
         }
     }
     var hostCapabilities: HostPlatform.CapabilityReport = HostPlatform.currentCapabilities
-    var wineRosettaInstalled = false
     var wineFexInstalled = false
-    var installedKitFiles: [String] = []
     var runtimeProgress: RuntimeProgress?
 
     // MARK: - Addons & Custom Repos
@@ -178,10 +168,8 @@ final class LauncherModel {
         self.selectedServerID = defaults.string(forKey: Keys.selectedServerID).flatMap(UUID.init(uuidString:))
 
         self.renderer = defaults.string(forKey: Keys.renderer).flatMap(Renderer.init(rawValue:)) ?? .automatic
-        self.d9vkPolicy = .none
-        self.wineRosettaPolicy = .none
         self.useVanillaFixesIfPresent = defaults.bool(forKey: Keys.useVanillaFixes)
-        self.clearWDBBeforeLaunch = defaults.object(forKey: Keys.clearWDB) as? Bool ?? true
+        self.clearWDBBeforeLaunch = defaults.object(forKey: Keys.clearWDB) as? Bool ?? false
         self.metalHUD = defaults.bool(forKey: Keys.metalHUD)
         self.displayOptions = defaults.data(forKey: Keys.displayOptions)
             .flatMap { try? JSONDecoder().decode(DisplayOptions.self, from: $0) } ?? DisplayOptions.recommended(memory: ProcessInfo.processInfo.physicalMemory)
@@ -444,9 +432,36 @@ final class LauncherModel {
     func refreshRuntimeStatus() {
         hostCapabilities = HostPlatform.currentCapabilities
         let installer = RuntimeInstaller(paths: paths)
-        wineRosettaInstalled = installer.wineInstalled
         wineFexInstalled = installer.fexInstalled
-        installedKitFiles = installer.installedKitFiles().map(\.name)
+    }
+
+    var graphicsDevice: String { MTLCreateSystemDefaultDevice()?.name ?? "Metal unavailable" }
+
+    enum Maintenance: String, Identifiable {
+        case repair = "Repair Runtime"
+        case reset = "Reset Wine Environment"
+        case remove = "Remove FEX Runtime"
+        var id: String { rawValue }
+    }
+
+    func maintain(_ action: Maintenance) async {
+        guard activity == .idle, !gameIsRunning else { return }
+        activity = .preparing(action.rawValue)
+        defer { activity = .idle; refreshRuntimeStatus(); refreshDiagnostics() }
+        errorMessage = nil
+        do {
+            guard await GameLauncher.runtimesRunning(paths: paths).isEmpty else {
+                throw RuntimeError.toolFailed("Wine", "Quit the game before maintenance.")
+            }
+            let installer = RuntimeInstaller(paths: paths)
+            if action == .repair {
+                try await installer.installFEX()
+            } else {
+                try installer.removeFEX(resetPrefix: action == .reset)
+            }
+            notice = Notice(title: action.rawValue, detail: action == .repair
+                ? "Critical files verified." : "Play will recreate missing files.", revealURL: nil, isError: false)
+        } catch { errorMessage = error.localizedDescription }
     }
 
     func play() async {
@@ -456,8 +471,11 @@ final class LauncherModel {
         do {
             try RuntimeInstaller.validateHost(for: runtime)
             let installer = RuntimeInstaller(paths: paths)
-            if !installer.fexInstalled {
-                activity = .preparing("Downloading FEX…")
+            guard MTLCreateSystemDefaultDevice() != nil else {
+                throw RuntimeError.toolFailed("Graphics", "A Metal device is required.")
+            }
+            activity = .preparing(installer.fexInstalled ? "Verifying FEX…" : "Downloading FEX…")
+            do {
                 try await installer.installFEX { [weak self] progress in
                     Task { @MainActor in self?.runtimeProgress = progress }
                 }
@@ -475,8 +493,6 @@ final class LauncherModel {
             let x87 = await launcher.x87Engine()
             let opts = LaunchOptions(
                 renderer: renderer,
-                d9vkPolicy: d9vkPolicy,
-                wineRosettaPolicy: wineRosettaPolicy,
                 useVanillaFixesIfPresent: useVanillaFixesIfPresent,
                 clearWDBBeforeLaunch: clearWDBBeforeLaunch,
                 serverProfile: selectedServer
@@ -485,8 +501,10 @@ final class LauncherModel {
                 try launcher.prepareClient(folder, options: opts)
             }.value
 
+            var effective = displayOptions
             if let display = mainDisplay {
-                _ = try? await launcher.matchDisplay(display, options: displayOptions, for: folder)
+                effective.retina = effective.plan(for: display).retina ? .on : .off
+                _ = try await launcher.matchDisplay(display, options: effective, for: folder)
             }
 
             activity = .starting
@@ -495,7 +513,7 @@ final class LauncherModel {
                 client: prepared,
                 x87: x87.engine,
                 metalHUD: metalHUD,
-                display: displayOptions,
+                display: effective,
                 onBattery: PowerSource.isOnBattery
             )
             let header = [

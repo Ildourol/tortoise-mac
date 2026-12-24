@@ -1,3 +1,6 @@
+#if os(macOS)
+import Darwin
+#endif
 import Foundation
 
 #if canImport(Darwin)
@@ -113,9 +116,51 @@ public struct RuntimeInstaller: Sendable {
             && (try? String(contentsOf: wineMarker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) == wineRuntime.sha256
     }
 
+    // Critical files from the SHA-256 verified Preview3.3.0 payload.
+    private static let criticalFiles = [
+        "bin/wine": "5df1faeee98b8b8cd1a8ca01c683466c352387c87e15aa4e79b13616865b0427",
+        "bin/wineserver": "a9eb4580aa43eb2a7b35caee8bbd012ca13fe5daf49c3d73efcf021e4dd69f64",
+        "lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine": "e17ca748b1b8bf717d558b864d8b57068341c2f7195cc73067f48656ff372dad",
+        "lib/wine/aarch64-unix/libwow64fex_macos.so": "fe7ff2399a0d44c6209bba1ccb2db7c882153b025cc4a857219fd6f2edd1c424",
+        "lib/wine/aarch64-unix/libarm64ecfex_macos.so": "d586926ec93509f785212430185d7250bd8d383fe633b42b86516db1bb693f2e",
+        "lib/wine/aarch64-windows/xtajit.dll": "b56a54708b0466227a8c69a2ff8a99e0426919a82a8b6cfcfde2470c0726e251",
+        "lib/wine/aarch64-windows/xtajit64.dll": "44d5b18f7aaabdb2888c8a2714cf0936519456353e6e04fb1f8d9a250a13d274",
+        "lib/wine/i386-windows/d3d9.dll": "d9c04787c9e7d1bddd25b340d363074f4d3071e5bac3735267bacde5ed7412a7",
+        "lib/external/libvulkan_kosmickrisp.dylib": "52d7b68364e19d744882533d663d69b898bfd294f4248b3313785ad801e23e58",
+        "lib/vulkan/icd.d/KosmicKrisp_icd.json": "1013f83cd326ae1570ef244d1bfb4c147287bd3f633a94ecdec1d064c9e79d7f",
+        "dxvk32.dll": dxvkHash
+    ]
+
+    private func validFiles(in root: URL, deep: Bool) -> Bool {
+        guard SafeFileInfo(lstatAt: root)?.isDirectory == true else { return false }
+        for (path, hash) in Self.criticalFiles {
+            guard let url = try? SafeFS.containedURL(for: path, in: root),
+                  let info = SafeFileInfo(lstatAt: url), info.isRegularFile, info.size > 0 else { return false }
+            if path.hasPrefix("bin/") || path.hasSuffix("/wine") {
+                guard FileManager.default.isExecutableFile(atPath: url.path(percentEncoded: false)) else { return false }
+            }
+            if deep && (try? SafeFS.sha256(ofFileAt: url)) != hash { return false }
+        }
+        return true
+    }
+
     public var fexInstalled: Bool {
-        SafeFileInfo(lstatAt: fexLoader) != nil && SafeFileInfo(lstatAt: fexDirectory.appending(path: "dxvk32.dll"))?.isRegularFile == true
-            && (try? String(contentsOf: fexMarker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) == fexRuntime.sha256
+        SafeFileInfo(lstatAt: paths.runtimeDirectory)?.isDirectory == true
+            && SafeFileInfo(lstatAt: fexMarker)?.isRegularFile == true
+            && (try? String(contentsOf: fexMarker, encoding: .utf8)) == fexRuntime.sha256
+            && validFiles(in: fexDirectory, deep: false)
+    }
+
+    public func verifiedFEX() -> Bool {
+        fexInstalled && validFiles(in: fexDirectory, deep: true)
+    }
+
+    public func removeFEX(resetPrefix: Bool) throws {
+        let path = resetPrefix ? "Prefix-FEX" : "Runtime/wine-fex-r18"
+        let target = try SafeFS.containedURL(for: path, in: paths.root)
+        guard let info = SafeFileInfo(lstatAt: target) else { return }
+        guard info.isDirectory else { throw SafeFSError.invalidPath(path) }
+        try SafeFS.moveToTrash(at: target)
     }
 
     public func kitFileInstalled(_ file: KitFile) -> Bool {
@@ -196,7 +241,10 @@ public struct RuntimeInstaller: Sendable {
                 throw RuntimeError.fexUnsupported(HostPlatform.macOSVersionString)
             }
         }
-        guard !fexInstalled else { return }
+        _ = try SafeFS.containedURL(for: "Runtime", in: paths.root)
+        _ = try SafeFS.containedURL(for: "Downloads", in: paths.root)
+        guard !verifiedFEX() else { return }
+        try Task.checkCancellation()
         let archive = try await fetch(
             fexRuntime,
             what: "the experimental FEX runtime",
@@ -224,8 +272,9 @@ public struct RuntimeInstaller: Sendable {
             throw RuntimeError.checksumMismatch("DXVK 3.1.1")
         }
         try FileManager.default.moveItem(at: source, to: unpacked.appending(path: "dxvk32.dll"))
+        guard validFiles(in: unpacked, deep: true) else { throw RuntimeError.checksumMismatch("FEX runtime") }
+        try Data(fexRuntime.sha256.utf8).write(to: unpacked.appending(path: ".sha256"), options: .atomic)
         try replaceDirectoryAtomically(from: unpacked, to: fexDirectory)
-        try Data(fexRuntime.sha256.utf8).write(to: fexMarker, options: .atomic)
         try? FileManager.default.removeItem(at: archive)
     }
 
@@ -400,6 +449,18 @@ public struct RuntimeInstaller: Sendable {
 
     private func replaceDirectoryAtomically(from source: URL, to destination: URL) throws {
         let fm = FileManager.default
+        #if os(macOS)
+        if fm.fileExists(atPath: destination.path(percentEncoded: false)) {
+            let result = source.withUnsafeFileSystemRepresentation { src in
+                destination.withUnsafeFileSystemRepresentation { dst -> Int32 in
+                    guard let src, let dst else { return -1 }
+                    return renamex_np(src, dst, UInt32(RENAME_SWAP))
+                }
+            }
+            guard result == 0 else { throw SafeFSError.replaceFailed(errno) }
+            return // Caller removes the old directory with its staging area.
+        }
+        #endif
         let backup = destination.deletingLastPathComponent()
             .appending(path: ".\(destination.lastPathComponent).old-\(UUID().uuidString)", directoryHint: .isDirectory)
         let hadExisting = fm.fileExists(atPath: destination.path(percentEncoded: false))

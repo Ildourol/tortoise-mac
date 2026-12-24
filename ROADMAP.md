@@ -84,3 +84,5 @@ Phased plan for building the standalone, open-source macOS launcher based on Oct
 - Benchmark and document verified performance results (never extrapolate unmeasured FPS claims).
 ## FEX preview
 Test gameplay on Apple Silicon before promoting 0.2.0 to stable.
+## 0.2.1
+Validate recovery and prefix initialization before gameplay benchmarks.

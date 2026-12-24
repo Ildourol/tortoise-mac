@@ -253,7 +253,7 @@ struct RealmlistCommand: ParsableCommand {
 struct RuntimeCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "runtime",
-        abstract: "Inspect, install, or dry-run plan Apple Silicon Wine runtimes (Rosetta 2 / experimental FEX).",
+        abstract: "Inspect, install, or dry-run plan Apple Silicon Wine runtimes (FEX).",
         subcommands: [Status.self, Install.self, Plan.self]
     )
 
@@ -263,15 +263,9 @@ struct RuntimeCommand: AsyncParsableCommand {
         mutating func run() throws {
             let caps = HostPlatform.currentCapabilities
             let installer = RuntimeInstaller()
-            let rosetta = GameLauncher(runtime: .rosetta)
             let fex = GameLauncher(runtime: .fex)
-            print("Host: Apple Silicon=\(caps.isAppleSilicon) | macOS=\(caps.macOSVersion) | Rosetta 2=\(caps.rosettaInstalled) | FEX supported=\(caps.fexSupported)")
-            print("Rosetta Wine r17: \(installer.wineInstalled) (prefix ready: \(rosetta.prefixReady))")
+            print("Host: Apple Silicon=\(caps.isAppleSilicon) | macOS=\(caps.macOSVersion) | FEX supported=\(caps.fexSupported)")
             print("FEX Wine r18 (experimental): \(installer.fexInstalled) (prefix ready: \(fex.prefixReady))")
-            let kit = installer.installedKitFiles().map(\.name)
-            print("Kit files: \(kit.isEmpty ? "none" : kit.joined(separator: ", "))")
-            print("Runtime download needed (Rosetta, wine only): \(installer.downloadSize(runtime: .rosetta, includeKit: false)) B")
-            print("Runtime download needed (Rosetta, wine + kit): \(installer.downloadSize(runtime: .rosetta, includeKit: true)) B")
         }
     }
 
@@ -281,25 +275,16 @@ struct RuntimeCommand: AsyncParsableCommand {
         @Option(name: .long, help: "Runtime: fex (experimental, macOS 26.5+).")
         var runtime: String = "fex"
 
-        @Flag(name: .long, help: "Also download/extract optional WoWSilicon 3.2.2 kit (x87sidecar, winerosetta.dll, D9VK d3d9.dll).")
-        var withKit = false
 
         mutating func run() async throws {
             guard let selected = WineRuntime(rawValue: runtime.lowercased()), selected == .fex else {
-                throw ValidationError("Invalid --runtime value '\(runtime)'. Use fex..")
+                throw ValidationError("Invalid --runtime value '\(runtime)'. Use fex.")
             }
             try RuntimeInstaller.validateHost(for: selected)
             let installer = RuntimeInstaller()
-            switch selected {
-            case .rosetta:
-                try await installer.install(includeKit: withKit) { progress in
-                    print("\(progress.step): \(progress.bytesDone)/\(progress.bytesTotal)")
-                }
-            case .fex:
                 try await installer.installFEX { progress in
                     print("\(progress.step): \(progress.bytesDone)/\(progress.bytesTotal)")
                 }
-            }
             print("Installed \(selected.displayName).")
         }
     }
@@ -310,8 +295,6 @@ struct RuntimeCommand: AsyncParsableCommand {
         @Argument var client: String
         @Option(name: .long) var runtime: String = "fex"
         @Option(name: .long) var renderer: String = "automatic"
-        @Option(name: .long) var d9vk: String = "none"
-        @Option(name: .long) var winerosetta: String = "none"
         @Flag(name: .long) var vanillaFixes = false
         @Flag(name: .long) var metalHud = false
         @Option(name: .long) var fps: Int = 0
@@ -324,18 +307,10 @@ struct RuntimeCommand: AsyncParsableCommand {
             guard let selectedRenderer = Renderer(rawValue: renderer.lowercased()) else {
                 throw ValidationError("Invalid --renderer '\(renderer)'.")
             }
-            guard let d9vkPolicy = parseD9VK(d9vk) else {
-                throw ValidationError("Invalid --d9vk '\(d9vk)'. Use none, existing, or deploy.")
-            }
-            guard let wrPolicy = parseWineRosetta(winerosetta) else {
-                throw ValidationError("Invalid --winerosetta '\(winerosetta)'. Use none or deploy.")
-            }
             let root = URL(fileURLWithPath: client)
             let launcher = GameLauncher(runtime: selectedRuntime)
             let opts = LaunchOptions(
                 renderer: selectedRenderer,
-                d9vkPolicy: d9vkPolicy,
-                wineRosettaPolicy: wrPolicy,
                 useVanillaFixesIfPresent: vanillaFixes,
                 clearWDBBeforeLaunch: false,
                 serverProfile: nil
@@ -369,12 +344,10 @@ struct LaunchCommand: AsyncParsableCommand {
     @Option(name: .long) var serverName: String = "Local Server"
     @Option(name: .long) var runtime: String = "fex"
     @Option(name: .long) var renderer: String = "automatic"
-    @Option(name: .long) var d9vk: String = "none"
-    @Option(name: .long) var winerosetta: String = "none"
     @Flag(name: .long) var vanillaFixes = false
     @Flag(name: .long) var metalHud = false
     @Option(name: .long) var fps: Int = 0
-    @Flag(name: .long) var noClearWdb = false
+    @Flag(name: .long) var clearWdb = false
 
     mutating func run() async throws {
         guard let selectedRuntime = WineRuntime(rawValue: runtime.lowercased()), selectedRuntime == .fex else {
@@ -383,28 +356,18 @@ struct LaunchCommand: AsyncParsableCommand {
         guard let selectedRenderer = Renderer(rawValue: renderer.lowercased()) else {
             throw ValidationError("Invalid --renderer '\(renderer)'.")
         }
-        guard let d9vkPolicy = parseD9VK(d9vk) else {
-            throw ValidationError("Invalid --d9vk '\(d9vk)'. Use none, existing, or deploy.")
-        }
-        guard let wrPolicy = parseWineRosetta(winerosetta) else {
-            throw ValidationError("Invalid --winerosetta '\(winerosetta)'. Use none or deploy.")
-        }
         try RuntimeInstaller.validateHost(for: selectedRuntime)
         let root = URL(fileURLWithPath: client)
         let installer = RuntimeInstaller()
-        guard installer.isInstalled(runtime: selectedRuntime) else {
-            throw RuntimeError.runtimeNotInstalled(selectedRuntime)
-        }
+        try await installer.installFEX()
         let launcher = GameLauncher(runtime: selectedRuntime)
         try await launcher.ensurePrefix()
         let x87 = await launcher.x87Engine()
         let profile = host.map { ServerProfile(name: serverName, host: $0, authPort: port, clientDirectory: root) }
         let prepared = try launcher.prepareClient(root, options: LaunchOptions(
             renderer: selectedRenderer,
-            d9vkPolicy: d9vkPolicy,
-            wineRosettaPolicy: wrPolicy,
             useVanillaFixesIfPresent: vanillaFixes,
-            clearWDBBeforeLaunch: !noClearWdb,
+            clearWDBBeforeLaunch: clearWdb,
             serverProfile: profile
         ))
         let display = DisplayOptions(frameRateLimit: fps)
@@ -673,23 +636,6 @@ struct DiagnosticsCommand: ParsableCommand {
     mutating func run() throws {
         let snapshot = DiagnosticsSnapshot.collect(clientRoot: client.map(URL.init(fileURLWithPath:)))
         print(snapshot.formatted())
-    }
-}
-
-private func parseD9VK(_ raw: String) -> D9VKPolicy? {
-    switch raw.lowercased() {
-    case "none": D9VKPolicy.none
-    case "existing": .useExistingIfPinned
-    case "deploy": .deployFromKit
-    default: nil
-    }
-}
-
-private func parseWineRosetta(_ raw: String) -> WineRosettaPolicy? {
-    switch raw.lowercased() {
-    case "none": WineRosettaPolicy.none
-    case "deploy": .deployToMods
-    default: nil
     }
 }
 

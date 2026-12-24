@@ -62,9 +62,9 @@ public enum HostPlatform {
 
 /// Which Wine translation runtime launches the game.
 public enum WineRuntime: String, Codable, Sendable, CaseIterable {
-    /// Default: x86_64 Wine 11.13 (`wine-runtime-r17`) under Rosetta 2 with optional `x87sidecar`.
+    /// Legacy: x86_64 Wine 11.13 (`wine-runtime-r17`) under Rosetta 2 with optional `x87sidecar`.
     case rosetta
-    /// Experimental: arm64 Wine 11.13 (`wine-fex-r18`) with FEX emulation. macOS 26.5+ only; MTLd3D only.
+    /// Experimental: arm64 Wine 11.13 (`wine-fex-r18`) with FEX emulation. macOS 26.5+ only; Metal or DXVK.
     case fex
 
     public var isExperimental: Bool { self == .fex }

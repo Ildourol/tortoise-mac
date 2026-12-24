@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Environment(LauncherModel.self) private var model
     @State private var confirmUninstall = false
+    @State private var maintenance: LauncherModel.Maintenance?
     @State private var checkingUpdate = false
 
     var body: some View {
@@ -46,6 +47,17 @@ struct SettingsView: View {
                 Section {
                     Text("FEX · Apple Silicon · macOS 26.5 or later")
                     Text(model.wineFexInstalled ? "Runtime installed" : "Play downloads and verifies the 199 MB runtime automatically.")
+                    LabeledContent("Graphics", value: model.graphicsDevice)
+                    if !model.hostCapabilities.fexSupported || !model.hostCapabilities.isAppleSilicon {
+                        Text("Play requires macOS 26.5 or later on Apple Silicon. Use v0.1.1 on earlier supported systems.").foregroundStyle(.orange)
+                    }
+                    Group {
+                        Button("Repair Runtime") { Task { await model.maintain(.repair) } }
+                            .disabled(!model.hostCapabilities.fexSupported)
+                        Button("Reset Wine Environment…") { maintenance = .reset }
+                        Button("Remove FEX Runtime…", role: .destructive) { maintenance = .remove }
+                    }
+                    .disabled(model.activity != .idle || model.gameIsRunning)
                     Toggle("Clear WDB cache before launch", isOn: $model.clearWDBBeforeLaunch)
                     Toggle("Use VanillaFixes.exe if present", isOn: $model.useVanillaFixesIfPresent)
                 } header: {
@@ -97,6 +109,16 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
         }
         .navigationTitle("Settings")
+        .alert(maintenance?.rawValue ?? "Maintenance", isPresented: Binding(
+            get: { maintenance != nil }, set: { if !$0 { maintenance = nil } }
+        ), presenting: maintenance) { action in
+            Button("Move to Trash", role: .destructive) { Task { await model.maintain(action) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { action in
+            Text(action == .reset
+                 ? "Move the Wine environment and its settings to Trash. Your separate client and runtime stay in place."
+                 : "Move the FEX runtime to Trash. The next Play downloads about 199 MB. Your client and Wine settings stay in place.")
+        }
         .confirmationDialog(
             "Remove Tortoise launcher data?",
             isPresented: $confirmUninstall,

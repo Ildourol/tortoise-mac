@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### 0.2.1 FEX recovery preview
+- Verify critical files before Play and repair damaged runtimes. Validate Wine startup, preserve WDB by default and reset legacy renderer selections to Automatic. Add separate repair, reset and removal controls.
+
 ### 0.2.0 FEX preview
 - Automatic FEX installation on Play, Metal by default, optional verified DXVK with KosmicKrisp and memory-aware display defaults.
 

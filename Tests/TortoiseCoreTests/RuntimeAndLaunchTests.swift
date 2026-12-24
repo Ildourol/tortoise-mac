@@ -106,7 +106,9 @@ struct RuntimeAndLaunchTests {
         #expect(prepared.executable == "WoW.exe")
         #expect(prepared.renderer == .mtld3d)
         #expect(!prepared.viaVanillaFixes)
-        #expect(prepared.cache == .cleared)
+        #expect(prepared.cache == .skipped)
+        #expect(SafeFileInfo(lstatAt: client.appending(path: "WDB/itemcache.wdb"))?.isRegularFile == true)
+        #expect(GameLauncher.clearCache(in: client) == .cleared)
         #expect(!FileManager.default.fileExists(atPath: client.appending(path: "WoW_Octo.exe").path(percentEncoded: false)))
         #expect(!FileManager.default.fileExists(atPath: client.appending(path: "d3d9.dll").path(percentEncoded: false)))
         #expect(!FileManager.default.fileExists(atPath: client.appending(path: "mods/winerosetta.dll").path(percentEncoded: false)))
@@ -260,4 +262,52 @@ func fexGraphics() throws {
     #expect(env["DXVK_SHADER_CACHE_PATH"] != nil)
     #expect(env["MTL_HUD_ENABLED"] == "1")
     #expect(env["X87_SIDECAR_PATH"] == nil)
+}
+
+@Test("Incomplete prefixes and symlinked runtime removal targets fail closed")
+func incompletePrefix() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let paths = LauncherPaths(root: root)
+    let launcher = GameLauncher(paths: paths)
+    _ = try TestSupport.writeFile("Prefix-FEX/system.reg", content: Data([1]), in: root)
+    _ = try TestSupport.writeFile("Prefix-FEX/drive_c/example", content: Data([1]), in: root)
+    #expect(!launcher.prefixReady)
+    try FileManager.default.createSymbolicLink(at: paths.runtimeDirectory, withDestinationURL: paths.fexPrefixDirectory)
+    #expect(throws: SafeFSError.self) {
+        try RuntimeInstaller(paths: paths).removeFEX(resetPrefix: false)
+    }
+}
+
+@Test("A partial download may not be a symbolic link")
+func partialSymlink() async throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let victim = try TestSupport.writeFile("existing", content: Data([42]), in: root)
+    let file = root.appending(path: "archive")
+    let link = file.appendingPathExtension("part")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: victim)
+    let size = try #require(SafeFileInfo(lstatAt: link)?.size)
+    await #expect(throws: SafeFSError.self) {
+        try await HTTPDownloader().download(PinnedDownload.fexRuntime.url, to: file, expectedSize: size)
+    }
+    #expect(try Data(contentsOf: victim) == Data([42]))
+}
+
+@Test("Live FEX first install, corruption repair and Wine boot", .enabled(if: ProcessInfo.processInfo.environment["TORTOISE_LIVE_FEX"] == "1"))
+func liveFEXSetup() async throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let paths = LauncherPaths(root: root)
+    let installer = RuntimeInstaller(paths: paths)
+    try await installer.installFEX()
+    try #require(installer.verifiedFEX())
+    let library = paths.wineDirectory(for: .fex).appending(path: "lib/wine/aarch64-unix/libwow64fex_macos.so")
+    try Data([0]).write(to: library)
+    try #require(!installer.verifiedFEX())
+    try await installer.installFEX()
+    try #require(installer.verifiedFEX())
+    let launcher = GameLauncher(paths: paths)
+    try await launcher.ensurePrefix()
+    #expect(launcher.prefixReady)
 }

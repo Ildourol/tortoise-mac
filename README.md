@@ -19,7 +19,7 @@ Standalone, open-source Apple Silicon macOS launcher for running your own clean 
 
 ## Download (DMG / ZIP)
 
-Pre-built Apple Silicon binaries are built automatically by GitHub Actions on `macos-15-intel` with an explicit arm64 target when a release tag (`v*`) is pushed:
+Pre-built Apple Silicon binaries are built automatically by GitHub Actions on `macos-15` with an explicit arm64 target when a release tag (`v*`) is pushed:
 
 1. Download **`Tortoise-<version>-macOS-arm64.dmg`** (and optionally `.sha256`) from **[Releases](https://github.com/Ildourol/tortoise-mac/releases)**.
 2. Open the DMG and drag **Tortoise.app** to **Applications**.
@@ -33,6 +33,9 @@ Pre-built Apple Silicon binaries are built automatically by GitHub Actions on `m
 ---
 
 ## Requirements
+
+Settings offers Repair Runtime, Reset Wine Environment and Remove FEX Runtime. Reset and removal move separate directories to Trash. Play downloads missing runtime files automatically. Switching from an earlier version starts on Automatic (Metal). Re-select DXVK explicitly if desired. WDB stays intact unless clearing is enabled.
+
 
 - Apple Silicon, macOS 26.5 or later. Select a clean game folder with a configured realmlist and press Play. First play automatically downloads the pinned WoWSilicon preview (199 MB). No Rosetta required. Older systems should use v0.1.1.
 - Display → DXVK adds a verified d3d9.dll to the selected folder. Use a copy. Existing DLLs are never replaced. Metal bypasses the file. Enable the Metal HUD for frame statistics.

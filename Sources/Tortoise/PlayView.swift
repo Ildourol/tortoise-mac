@@ -399,7 +399,7 @@ struct PlayView: View {
     }
 
     private var runtimeSummary: String {
-        let rt = model.runtime == .fex ? "FEX (Experimental)" : "Rosetta 2"
+        let rt = "FEX (Experimental)"
         let ren: String
         switch model.renderer {
         case .automatic: ren = "Auto"

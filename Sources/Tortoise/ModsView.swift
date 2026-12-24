@@ -41,7 +41,7 @@ struct ModsView: View {
                             .foregroundStyle(Theme.accentBright)
                             if model.runtime == .fex {
                                 Label(
-                                    "Under FEX (Settings), winerosetta.dll is not needed because FEX translates x87 and SSE instructions directly.",
+                                    "FEX translates x87 and SSE instructions directly.",
                                     systemImage: "info.circle.fill"
                                 )
                                 .foregroundStyle(.secondary)

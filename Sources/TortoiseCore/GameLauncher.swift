@@ -50,7 +50,7 @@ public struct LaunchOptions: Sendable, Equatable {
         d9vkPolicy: D9VKPolicy = .none,
         wineRosettaPolicy: WineRosettaPolicy = .none,
         useVanillaFixesIfPresent: Bool = false,
-        clearWDBBeforeLaunch: Bool = true,
+        clearWDBBeforeLaunch: Bool = false,
         serverProfile: ServerProfile? = nil
     ) {
         self.renderer = renderer
@@ -182,21 +182,34 @@ public struct GameLauncher: Sendable {
 
     // MARK: - Prefix
 
+    private var readyMarker: URL { prefixDirectory.appending(path: ".tortoise-ready") }
+
+    private var prefixComplete: Bool {
+        guard SafeFileInfo(lstatAt: prefixDirectory)?.isDirectory == true else { return false }
+        for path in ["system.reg", "user.reg", "drive_c/windows/system32/kernel32.dll"] {
+            guard let file = try? SafeFS.containedURL(for: path, in: prefixDirectory),
+                  let info = SafeFileInfo(lstatAt: file), info.isRegularFile, info.size > 0 else { return false }
+        }
+        return true
+    }
+
     public var prefixReady: Bool {
-        SafeFileInfo(lstatAt: prefixDirectory.appending(path: "system.reg", directoryHint: .notDirectory)) != nil
-            && SafeFileInfo(lstatAt: prefixDirectory.appending(path: "drive_c", directoryHint: .isDirectory))?.isDirectory == true
+        prefixComplete && SafeFileInfo(lstatAt: readyMarker)?.isRegularFile == true
+            && (try? String(contentsOf: readyMarker, encoding: .utf8)) == runtime.rawValue
     }
 
     /// Initializes the Wine prefix for the selected runtime (separate prefixes for Rosetta 2 vs FEX).
     public func ensurePrefix() async throws {
+        _ = try SafeFS.containedURL(for: prefixDirectory.lastPathComponent, in: paths.root)
+        _ = try SafeFS.containedURL(for: "Home", in: paths.root)
         guard !prefixReady else { return }
         try FileManager.default.createDirectory(at: paths.wineHomeDirectory, withIntermediateDirectories: true)
         var environment = baseEnvironment()
         // Suppress Wine Mono and Gecko download prompts.
         environment["WINEDLLOVERRIDES"] = "mshtml=;mscoree="
         let boot = try await ToolRunner.run(wineLoader, ["wineboot", "-u"], environment: environment, timeout: .seconds(300))
-        _ = try? await ToolRunner.run(wineServer, ["-w"], environment: environment, timeout: .seconds(120))
-        guard prefixReady else { throw RuntimeError.prefixFailed(boot.output) }
+        let drained = try await ToolRunner.run(wineServer, ["-w"], environment: environment, timeout: .seconds(120))
+        guard boot.succeeded, drained.succeeded, prefixComplete else { throw RuntimeError.prefixFailed(boot.output + drained.output) }
         // Disable automatic proxy lookup so legacy WoW quits promptly instead of timing out.
         let internet = #"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings"#
         _ = try? await ToolRunner.run(wineLoader, ["reg", "add", internet, "/v", "ProxyEnable", "/t", "REG_DWORD", "/d", "1", "/f"],
@@ -204,6 +217,7 @@ public struct GameLauncher: Sendable {
         _ = try? await ToolRunner.run(wineLoader, ["reg", "add", internet, "/v", "ProxyServer", "/t", "REG_SZ", "/d", "127.0.0.1:1", "/f"],
                                       environment: environment, timeout: .seconds(60))
         _ = try? await ToolRunner.run(wineServer, ["-k"], environment: environment, timeout: .seconds(30))
+        try Data(runtime.rawValue.utf8).write(to: readyMarker, options: .atomic)
     }
 
     // MARK: - x87 Acceleration Probe

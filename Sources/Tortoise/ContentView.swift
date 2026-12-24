@@ -134,7 +134,7 @@ private struct Sidebar: View {
         VStack(spacing: 6) {
             OrnamentDivider().frame(width: 120)
             Text(buildSummary)
-            Text(model.runtime == .fex ? "FEX runtime" : "Rosetta 2")
+            Text("FEX runtime")
         }
         .font(Theme.display(12))
         .foregroundStyle(Theme.textDim)

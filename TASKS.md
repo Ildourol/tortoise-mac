@@ -131,3 +131,5 @@ Legend: `[x]` Done · `[ ]` Pending · `[!]` Blocked / Needs user input or Apple
 - [ ] **P6-W07** Evaluate `wowsilicon-audio.exe` device picker, `KosmicKrisp` (macOS 26+), and `libDllLdr.dll` on MacBook Air M4.
 ## FEX preview
 - [ ] Verify first Play, DXVK, cursor size, Metal HUD and frame times on macOS 26.5+ without Rosetta.
+## 0.2.1
+- [ ] Verify actual gameplay, performance and cursor sizing on Apple Silicon using a compatible local client.
