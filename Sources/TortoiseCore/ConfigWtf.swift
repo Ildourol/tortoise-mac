@@ -45,7 +45,7 @@ public enum ConfigWtf {
     @discardableResult
     public static func set(_ key: String, to value: String, in clientRoot: URL) throws -> Bool {
         let file = try url(in: clientRoot)
-        let existing = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        let existing = SafeFileInfo(lstatAt: file) == nil ? "" : try String(contentsOf: file, encoding: .utf8)
         let newline = existing.contains("\r\n") ? "\r\n" : "\n"
         let hadTrailingNewline = existing.last?.isNewline == true
         var lines: [String] = existing.isEmpty ? [] : existing.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)

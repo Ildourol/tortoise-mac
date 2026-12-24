@@ -3,6 +3,8 @@ import SwiftUI
 import TortoiseCore
 
 struct PlayView: View {
+    @Binding var selection: SidebarItem
+    @State private var pageIndex = 0
     @Environment(LauncherModel.self) private var model
     @State private var choosingFolder = false
     /// The page's size. The layout follows it, not what happens to fit: a scroll bar coming and
@@ -254,61 +256,81 @@ struct PlayView: View {
     // MARK: - Bottom Server & Launch Summary Card
 
     private var serverAndLaunchCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 8) {
-                    PanelTitle("Server & Realmlist")
-                    if let server = model.selectedServer {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(auditTint)
-                                .frame(width: 9, height: 9)
-                                .shadow(color: auditTint.opacity(0.7), radius: 4)
-                            Text("\(server.name) · \(server.formattedAddress)")
-                                .font(Theme.display(16))
-                                .foregroundStyle(.white)
-                                .textSelection(.enabled)
-                        }
-                        Text(auditDescription)
-                            .font(.callout)
-                            .foregroundStyle(Theme.textDim)
-                    } else {
-                        Text("Using the client’s existing realmlist. Add a profile to change servers.")
-                            .font(.callout)
-                            .foregroundStyle(Theme.textDim)
-                    }
+        VStack(spacing: 12) {
+            if wide {
+                HStack(spacing: 16) {
+                    news
+                    realm.frame(width: 270)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                RowRule().frame(width: 1, height: 54).opacity(wide ? 1 : 0)
-
-                if wide {
-                    launchSummaryColumn
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                realm
+                news
+            }
+            HStack(spacing: 14) {
+                Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Updates").font(Theme.display(16)).foregroundStyle(Theme.heading)
+                    Text(model.addonError ?? model.addonMessage ?? "Check your installed Git addons for updates.")
+                        .font(.caption).foregroundStyle(Theme.textDim).lineLimit(2)
+                }
+                Spacer()
+                if !model.addonUpdates.isEmpty {
+                    Button("Review (\(model.addonUpdates.count))") { selection = .addons }
+                } else if model.gitAvailable && model.installedAddons.contains(where: { $0.canUpdate }) {
+                    Button(model.addonBusy ? "Checking…" : "Check Updates") { Task { await model.checkAddonUpdates() } }
+                        .disabled(model.addonBusy)
+                } else {
+                    Button("Browse Addons") { selection = .addons }
                 }
             }
-            if !wide {
-                RowRule()
-                launchSummaryColumn
-            }
+            .padding(16).glassPanel(cornerRadius: 16)
         }
-        .padding(18)
+    }
+
+    private var realm: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            PanelTitle("Server")
+            HStack {
+                Circle().fill(auditTint).frame(width: 9, height: 9)
+                Text(model.selectedServer?.name ?? "Client realmlist").font(Theme.display(16)).lineLimit(1)
+                Spacer()
+                Button("Manage") { selection = .server }.buttonStyle(.themeLink)
+            }
+            Text(model.selectedServer != nil || model.realmlistAudit?.hasOctoOverride == true
+                 ? auditDescription : "Choose a profile to override the client’s login address.")
+                .font(.callout).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(17).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .glassPanel(cornerRadius: 16)
     }
 
-    private var launchSummaryColumn: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            PanelTitle("Clean Launch Profile")
-            Text(launchSummaryText)
-                .font(.callout)
-                .foregroundStyle(Theme.textDim)
-            if let report = model.inspection, !report.warnings.isEmpty {
-                Text(report.warnings.first ?? "")
-                    .font(.caption)
-                    .foregroundStyle(Theme.warning)
-                    .lineLimit(2)
+    private var news: some View {
+        let slides: [(String, String, SidebarItem)] = [
+            ("Addon library", "\(model.installedAddons.count) installed · \(model.favoriteAddons.count) favorites. Browse community addons and manage repositories.", .addons),
+            ("Optional mods", "Review verified releases, load order and your local DLLs before changing the client.", .mods),
+            ("Custom patches", "\(model.patches.count) managed · \(model.patchConflicts.count) conflicts. Review local archives and backups.", .patches),
+            ("Launch profile", launchSummaryText, .tweaks)
+        ]
+        let slide = slides[pageIndex]
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                PanelTitle("What's New")
+                Spacer()
+                ForEach(slides.indices, id: \.self) { index in
+                    Button { pageIndex = index } label: {
+                        Circle().fill(index == pageIndex ? Theme.accent : Theme.textDim.opacity(0.45)).frame(width: 8, height: 8)
+                    }.buttonStyle(.plain).accessibilityLabel(slides[index].0)
+                }
+                Button { pageIndex = (pageIndex + 1) % slides.count } label: {
+                    Image(systemName: "chevron.right")
+                }.buttonStyle(.themeLink).accessibilityLabel("Next feature")
             }
+            Button(slide.0) { selection = slide.2 }.buttonStyle(.themeLink).font(Theme.display(19))
+            Text(slide.1).font(.callout).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
         }
+        .padding(17).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .glassPanel(cornerRadius: 16)
     }
 
     // MARK: - Actions
@@ -376,7 +398,7 @@ struct PlayView: View {
     // MARK: - Helpers
 
     private var isBusy: Bool {
-        model.activity != .idle
+        model.activity != .idle || model.addonBusy || model.patchBusy
     }
 
     private func noticeText(_ notice: LauncherModel.Notice) -> String {

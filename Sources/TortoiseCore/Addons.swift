@@ -394,7 +394,7 @@ public enum Addons {
 
     /// The folders in `Interface/AddOns`, minus Blizzard's own, sorted by title.
     public static func installed(in clientRoot: URL) -> [InstalledAddon] {
-        let base = directory(in: clientRoot)
+        guard let base = try? SafeFS.containedURL(for: "Interface/AddOns", in: clientRoot) else { return [] }
         let entries = (try? FileManager.default.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)) ?? []
         return entries.compactMap { entry -> InstalledAddon? in
             let name = entry.lastPathComponent
@@ -503,7 +503,7 @@ public enum Addons {
         let branch = branch.flatMap { $0.isEmpty ? nil : $0 }
         if let branch, !GitCheckout.isUsableBranch(branch) { throw AddonError.unusableBranch(branch) }
 
-        let incoming = incomingDirectory(in: clientRoot)
+        let incoming = try SafeFS.containedURL(for: ".tortoise/incoming", in: clientRoot, allowStateDirectory: true)
         let staging = incoming.appending(path: "addon-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: staging) }
@@ -518,12 +518,11 @@ public enum Addons {
         guard let name else { throw AddonError.noToc }
         guard SafeFS.isSafeComponent(name), !name.hasPrefix(".") else { throw AddonError.unsafeName(name) }
 
-        let addonsDir = directory(in: clientRoot)
+        let addonsDir = try SafeFS.containedURL(for: "Interface/AddOns", in: clientRoot)
         try FileManager.default.createDirectory(at: addonsDir, withIntermediateDirectories: true)
         let destination = try SafeFS.containedURL(for: "Interface/AddOns/\(name)", in: clientRoot)
-        if FileManager.default.fileExists(atPath: destination.path(percentEncoded: false)) {
-            try trash(destination)
-        }
+        guard SafeFileInfo(lstatAt: destination) == nil else { throw CommunityError.occupied }
+        guard tocFields(at: staging.appending(path: "\(name).toc")) != nil else { throw AddonError.noToc }
         try FileManager.default.moveItem(at: staging, to: destination)
         return name
     }
@@ -582,14 +581,16 @@ public enum Addons {
         let fileManager = FileManager.default
         let installed = try installedCopy(of: addon, in: clientRoot, transports: transports)
         let old = installed.folder
-        let incoming = incomingDirectory(in: clientRoot)
+        let incoming = try SafeFS.containedURL(for: ".tortoise/incoming", in: clientRoot, allowStateDirectory: true)
         let work = incoming.appending(path: "addon-\(UUID().uuidString)", directoryHint: .isDirectory)
         try fileManager.createDirectory(at: work, withIntermediateDirectories: true)
-        defer { try? fileManager.removeItem(at: work) }
+        var preserveWork = false
+        defer { if !preserveWork { try? fileManager.removeItem(at: work) } }
 
         let fresh = work.appending(path: "new", directoryHint: .isDirectory)
         try await clone(installed.address, branch: installed.checkout.branch, into: fresh)
 
+        guard tocFields(at: fresh.appending(path: "\(addon.folder).toc")) != nil else { throw AddonError.noToc }
         var result = AddonUpdate()
         let changes = LocalChanges(of: old)
         var kept = changes?.edited ?? []
@@ -630,7 +631,11 @@ public enum Addons {
         do {
             try fileManager.moveItem(at: fresh, to: old)
         } catch {
-            try? fileManager.moveItem(at: aside, to: old)
+            do { try fileManager.moveItem(at: aside, to: old) }
+            catch {
+                preserveWork = true
+                throw AddonError.git("Restoring addon", output: "Previous copy remains at " + aside.displayPath)
+            }
             throw error
         }
 
@@ -640,10 +645,13 @@ public enum Addons {
                 result.previousCopyInTrash = true
             } catch {
                 // Rollback safety: preserve old copy instead of letting `defer` delete it.
-                let backups = backupsDirectory(in: clientRoot)
+                preserveWork = true
+                result.preservedBackupURL = aside
+                let backups = try SafeFS.containedURL(for: ".tortoise/backups", in: clientRoot, allowStateDirectory: true)
                 try? fileManager.createDirectory(at: backups, withIntermediateDirectories: true)
                 let preserved = backups.appending(path: "\(addon.folder)-\(UUID().uuidString)", directoryHint: .isDirectory)
                 if (try? fileManager.moveItem(at: aside, to: preserved)) != nil {
+                    preserveWork = false
                     result.preservedBackupURL = preserved
                 }
             }
@@ -719,6 +727,10 @@ public enum Addons {
         if let branch { arguments += ["--branch", branch] }
         arguments += ["--", address, folder.path(percentEncoded: false)]
         try await runGit(arguments, "Downloading the addon", timeout: .seconds(300))
+        guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else { throw AddonError.noToc }
+        for case let file as URL in files {
+            if SafeFileInfo(lstatAt: file)?.isSymlink == true { throw SafeFSError.symlinkDetected(file.lastPathComponent) }
+        }
     }
 
     /// Runs git with stripped `GIT_*` environment, non-interactive prompts, and `cwd = /`.

@@ -8,6 +8,10 @@ on:
       - "v*"
   workflow_dispatch:
     inputs:
+      community:
+        description: Test pinned addon and mod downloads in a temporary directory
+        type: boolean
+        default: false
       runner:
         description: macOS runner (Intel cross-compiles for arm64)
         type: choice
@@ -35,6 +39,10 @@ jobs:
 
       - name: Run offline test suite
         run: swift test
+
+      - name: Verify optional community downloads
+        if: inputs.community == true
+        run: TORTOISE_LIVE_COMMUNITY=1 swift test --filter liveCommunity
 
       - name: Test FEX setup on a compatible native runner
         if: inputs.runner == 'macos-26'

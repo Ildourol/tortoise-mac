@@ -93,7 +93,7 @@ struct AddonsView: View {
         VStack(spacing: 8) {
             if !model.gitAvailable {
                 AddonBanner(
-                    text: AddonError.gitUnavailable.localizedDescription,
+                    text: "Five starter addons install without Git. Custom Git links and updates require Apple Command Line Tools.",
                     systemImage: "exclamationmark.triangle.fill",
                     tint: Theme.warning
                 ) {}
@@ -402,7 +402,7 @@ private struct CatalogRow: View {
                 Button("Install") {
                     Task { await model.installAddon(gitURL: entry.git, branch: entry.branch, name: entry.name) }
                 }
-                .disabled(!model.gitAvailable)
+                .disabled(!model.gitAvailable && StarterAddon.match(entry.git, branch: entry.branch) == nil)
             }
         }
         .padding(.vertical, 4)
@@ -505,7 +505,7 @@ private struct FavoriteRow: View {
                     )
                 }
             }
-            .disabled(!model.gitAvailable)
+            .disabled(!model.gitAvailable && StarterAddon.match(gitURL, branch: item.favorite.branch ?? item.entry?.branch) == nil)
         }
     }
 
@@ -744,7 +744,7 @@ private struct AddonInfoSheet: View {
                 }
                 .buttonStyle(.glassProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(!model.gitAvailable)
+                .disabled(!model.gitAvailable && StarterAddon.match(entry.git, branch: entry.branch) == nil)
             }
         }
     }

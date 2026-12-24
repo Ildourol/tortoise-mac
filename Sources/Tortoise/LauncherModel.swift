@@ -214,6 +214,7 @@ final class LauncherModel {
     // MARK: - Client Management
 
     func chooseClientFolder(_ url: URL) async {
+        guard !addonBusy, activity == .idle else { return }
         clientFolder = url.standardizedFileURL
         errorMessage = nil
         notice = nil
@@ -468,7 +469,7 @@ final class LauncherModel {
     }
 
     func play() async {
-        guard activity == .idle, let folder = clientFolder else { return }
+        guard activity == .idle, !addonBusy, !patchBusy, let folder = clientFolder else { return }
         errorMessage = nil
         notice = nil
         do {
@@ -596,6 +597,9 @@ final class LauncherModel {
     }
 
     func loadAddons() async {
+        addonUpdates = []
+        addonError = nil
+        addonMessage = nil
         gitAvailable = await Addons.gitAvailable()
         if let folder = clientFolder {
             installedAddons = Addons.installed(in: folder)
@@ -608,7 +612,8 @@ final class LauncherModel {
     func refreshAddonCatalogs() async {
         let store = addonRepoStore
         let result = await store.fetchAllCatalogs()
-        catalogAddons = result.addons
+        let custom = Set(result.addons.map(\.id))
+        catalogAddons = result.addons + StarterAddon.all.map(\.entry).filter { !custom.contains($0.id) }
         addonRepoErrors = result.errorsByRepoID
     }
 
@@ -625,23 +630,33 @@ final class LauncherModel {
     }
 
     func removeAddonRepo(id: String) {
-        try? addonRepoStore.remove(id: id)
+        do { try addonRepoStore.remove(id: id) } catch { addonError = error.localizedDescription; return }
         loadAddonRepos()
         Task { await refreshAddonCatalogs() }
     }
 
     func toggleAddonRepo(id: String, enabled: Bool) {
-        try? addonRepoStore.setEnabled(id: id, isEnabled: enabled)
+        do { try addonRepoStore.setEnabled(id: id, isEnabled: enabled) } catch { addonError = error.localizedDescription; return }
         loadAddonRepos()
         Task { await refreshAddonCatalogs() }
     }
 
     func installAddon(gitURL: String, branch: String? = nil, name: String? = nil) async {
-        guard let folder = clientFolder else { return }
+        guard !addonBusy, !gameIsRunning, activity == .idle, !patchBusy, let folder = clientFolder else {
+            addonError = "Wait for the game or current operation to finish."
+            return
+        }
         addonBusy = true
+        addonMessage = nil
         addonError = nil
         do {
-            let installedName = try await Addons.install(gitURL: gitURL, branch: branch, name: name, in: folder)
+            let installedName: String
+            if !gitAvailable, let snapshot = StarterAddon.match(gitURL, branch: branch) {
+                try await snapshot.install(in: folder)
+                installedName = snapshot.name
+            } else {
+                installedName = try await Addons.install(gitURL: gitURL, branch: branch, name: name, in: folder)
+            }
             installedAddons = Addons.installed(in: folder)
             addonMessage = "Installed \(installedName)."
         } catch {
@@ -651,23 +666,35 @@ final class LauncherModel {
     }
 
     func checkAddonUpdates() async {
-        guard let folder = clientFolder else { return }
+        guard !addonBusy, !gameIsRunning, activity == .idle, !patchBusy, let folder = clientFolder else {
+            addonError = "Wait for the game or current operation to finish."
+            return
+        }
         addonBusy = true
+        addonMessage = nil
         addonError = nil
         var found: Set<String> = []
-        for addon in installedAddons where addon.canUpdate {
-            if (try? await Addons.hasUpdate(addon, in: folder)) == true {
-                found.insert(addon.id)
-            }
+        var failures: [String] = []
+        let candidates = installedAddons.filter(\.canUpdate)
+        for addon in candidates {
+            do {
+                if try await Addons.hasUpdate(addon, in: folder) { found.insert(addon.id) }
+            } catch { failures.append("\(addon.folder): \(error.localizedDescription)") }
         }
         addonUpdates = found
-        addonMessage = found.isEmpty ? "All git addons are up to date." : "\(found.count) addon update(s) available."
+        if !failures.isEmpty { addonError = failures.joined(separator: "\n") }
+        addonMessage = candidates.isEmpty ? "No Git checkouts to update." :
+            "Checked \(candidates.count - failures.count) of \(candidates.count) Git addons. \(found.count) updates available."
         addonBusy = false
     }
 
     func updateAddon(_ addon: InstalledAddon) async {
-        guard let folder = clientFolder else { return }
+        guard !addonBusy, !gameIsRunning, activity == .idle, !patchBusy, let folder = clientFolder else {
+            addonError = "Wait for the game or current operation to finish."
+            return
+        }
         addonBusy = true
+        addonMessage = nil
         addonError = nil
         do {
             let report = try await Addons.update(addon, in: folder)
@@ -683,7 +710,11 @@ final class LauncherModel {
     }
 
     func removeAddon(_ addon: InstalledAddon, removeSettings: Bool) {
-        guard let folder = clientFolder else { return }
+        guard !addonBusy, !gameIsRunning, activity == .idle, !patchBusy, let folder = clientFolder else {
+            addonError = "Wait for the game or current operation to finish."
+            return
+        }
+        addonMessage = nil
         addonError = nil
         do {
             _ = try Addons.remove(addon, in: folder, settings: removeSettings)

@@ -38,6 +38,7 @@ public enum RealmlistManager {
     /// Creates verbatim `.original` backups if they do not already exist. Never overwrites an existing backup.
     @discardableResult
     public static func ensureOriginalBackups(in clientRoot: URL) throws -> (realmlist: Bool, config: Bool) {
+        _ = try SafeFS.containedURL(for: ".tortoise/backups", in: clientRoot, allowStateDirectory: true)
         let fm = FileManager.default
         let backupDir = backupsDirectory(in: clientRoot)
         var didRealmlist = false

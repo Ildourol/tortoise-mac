@@ -3,13 +3,14 @@ import SwiftUI
 import TortoiseCore
 
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case play, server, addons, mods, patches, display, settings, diagnostics, about
+    case play, addons, mods, patches, tweaks, display, settings, server, diagnostics, about
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .play: "Play"
+        case .tweaks: "Tweaks"
         case .server: "Server"
         case .addons: "Addons"
         case .mods: "Mods"
@@ -24,6 +25,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .play: "play.fill"
+        case .tweaks: "slider.horizontal.3"
         case .server: "server.rack"
         case .addons: "puzzlepiece.extension.fill"
         case .mods: "wrench.and.screwdriver.fill"
@@ -49,7 +51,8 @@ struct ContentView: View {
                 .padding([.top, .leading, .bottom], 10)
             Group {
                 switch selection {
-                case .play: PlayView()
+                case .play: PlayView(selection: $selection)
+                case .tweaks: TweaksView()
                 case .server: ServerView()
                 case .addons: AddonsView()
                 case .mods: ModsView()
@@ -84,7 +87,7 @@ private struct Sidebar: View {
     @State private var height: CGFloat = 0
 
     /// A short window gets a smaller crest and tighter rows, so the footer stays in view.
-    private var compact: Bool { height > 0 && height < 680 }
+    private var compact: Bool { height > 0 && height < 725 }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -94,8 +97,8 @@ private struct Sidebar: View {
                     Button { selection = item } label: {
                         Label(item.title, systemImage: item.systemImage)
                     }
-                    .buttonStyle(SidebarRowStyle(isSelected: item == selection, height: compact ? 34 : 40))
-                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                    .buttonStyle(SidebarRowStyle(isSelected: item == selection, height: compact ? 32 : 39))
+                    .keyboardShortcut(KeyEquivalent(Character(String((index + 1) % 10))), modifiers: .command)
                     .accessibilityAddTraits(item == selection ? .isSelected : [])
                 }
             }
@@ -114,7 +117,7 @@ private struct Sidebar: View {
             Image(nsImage: Art.image("emblem.png") ?? NSApp.applicationIconImage)
                 .resizable()
                 .interpolation(.high)
-                .frame(width: compact ? 64 : 96, height: compact ? 64 : 96)
+                .frame(width: compact ? 55 : 82, height: compact ? 55 : 82)
                 .shadow(color: Theme.glow.opacity(0.45), radius: 14)
             Text("Tortoise")
                 .font(Theme.display(compact ? 23 : 27))

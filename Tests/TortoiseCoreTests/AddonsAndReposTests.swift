@@ -373,3 +373,60 @@ private final class StubAddonURLProtocol: URLProtocol, @unchecked Sendable {
 
     override func stopLoading() {}
 }
+
+@Test("Starter catalog is available offline and branch substitutions cannot use the snapshot")
+func starterCatalog() {
+    #expect(StarterAddon.all.count == 5)
+    for addon in StarterAddon.all {
+        #expect(addon.entry.toc["Interface"] == "11200")
+        #expect(StarterAddon.match(addon.address, branch: nil)?.digest == addon.digest)
+        #expect(StarterAddon.match(addon.address, branch: "other") == nil)
+        #expect(addon.digest.count == 64)
+    }
+}
+
+@Test("A local DLL stays untouched and disabling preserves other entries")
+func protectedMod() throws {
+    let dir = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let mod = CommunityMod.all[0]
+    let dll = try TestSupport.writeFile(mod.filename, content: Data([1]), in: dir)
+    let list = try TestSupport.writeFile("dlls.txt", content: Data("; mine\r\nClassicAPI.dll\r\nother.dll\r\n".utf8), in: dir)
+    #expect(mod.state(in: dir) == .protected)
+    try mod.setEnabled(false, in: dir)
+    #expect(try String(contentsOf: list, encoding: .utf8) == "; mine\r\nother.dll\r\n")
+    #expect(throws: CommunityError.self) { try mod.setEnabled(true, in: dir) }
+    #expect(try Data(contentsOf: dll) == Data([1]))
+}
+
+@Test("Client tweaks back up settings and leave executable bytes alone")
+func clientTweaks() throws {
+    let dir = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try TestSupport.makeSyntheticClient(in: dir)
+    let exe = dir.appending(path: "WoW.exe")
+    let before = try Data(contentsOf: exe)
+    let settings = try Data(contentsOf: ConfigWtf.url(in: dir))
+    try ClientTweak.apply("gxVSync", value: "1", in: dir)
+    #expect(ConfigWtf.value(of: "gxVSync", in: dir) == "1")
+    #expect(try Data(contentsOf: RealmlistManager.originalConfigBackupURL(in: dir)) == settings)
+    #expect(try Data(contentsOf: exe) == before)
+    #expect(throws: SafeFSError.self) { try ClientTweak.apply("realmList", value: "1", in: dir) }
+}
+
+@Test("Live community downloads in a disposable client", .enabled(if: ProcessInfo.processInfo.environment["TORTOISE_LIVE_COMMUNITY"] == "1"))
+func liveCommunity() async throws {
+    let dir = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    for addon in StarterAddon.all {
+        try await addon.install(in: dir)
+        #expect(Addons.installed(in: dir).contains { $0.folder == addon.name && $0.hasToc })
+    }
+    for mod in CommunityMod.all.reversed() {
+        try await mod.install(in: dir)
+        #expect(try !mod.active(in: dir))
+        try mod.setEnabled(true, in: dir)
+        #expect(try mod.active(in: dir))
+    }
+    #expect(DllsTxt.load(from: dir).activeEntries.last == "lexara112.dll")
+}
