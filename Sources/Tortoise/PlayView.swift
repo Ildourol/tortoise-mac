@@ -15,7 +15,7 @@ struct PlayView: View {
     @State private var page = CGSize.zero
 
     private var wide: Bool { page.width == 0 || page.width >= 800 }
-    private var tall: Bool { page.height == 0 || page.height >= 560 }
+    private var tall: Bool { page.height == 0 || page.height >= 640 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -145,7 +145,7 @@ struct PlayView: View {
                 symbol: "gamecontroller.fill",
                 tint: Theme.good,
                 title: "Turtle WoW is running",
-                detail: "Have fun! Your client files remain untouched."
+                detail: "Quit the game before changing addons or mods."
             )
         case .idle:
             break
@@ -173,7 +173,7 @@ struct PlayView: View {
                 symbol: "checkmark.circle.fill",
                 tint: report.warnings.isEmpty ? Theme.good : Theme.warning,
                 title: "Client ready",
-                detail: "Verified \(build) locally\(warningSuffix)."
+                detail: "\(build)\(warningSuffix)."
             )
         }
     }
@@ -217,7 +217,7 @@ struct PlayView: View {
                 }
                 GridRow {
                     InfoLabel("Server")
-                    InfoValue(model.selectedServer.map { "\($0.name) (\($0.formattedAddress))" } ?? "Not configured")
+                    InfoValue(model.selectedServer.map { "\($0.name) (\($0.formattedAddress))" } ?? "Client realmlist")
                     InfoLabel("Runtime")
                     InfoValue(runtimeSummary)
                 }
@@ -275,6 +275,7 @@ struct PlayView: View {
                 realm
                 news
             }
+            if model.installedAddons.contains(where: { $0.canUpdate }) || model.addonError != nil || model.addonMessage != nil {
             HStack(spacing: 14) {
                 Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 3) {
@@ -293,6 +294,7 @@ struct PlayView: View {
                 }
             }
             .padding(16).glassPanel(cornerRadius: 16)
+            }
         }
     }
 
@@ -334,7 +336,7 @@ struct PlayView: View {
                 .font(.callout).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
         }
         .padding(17).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassPanel(cornerRadius: 16)
+        .glassPanel(cornerRadius: 16, tint: 0.6)
     }
 
     private var news: some View {
@@ -363,7 +365,7 @@ struct PlayView: View {
             Text(slide.1).font(.callout).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
         }
         .padding(17).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassPanel(cornerRadius: 16)
+        .glassPanel(cornerRadius: 16, tint: 0.6)
     }
 
     // MARK: - Actions
@@ -376,14 +378,25 @@ struct PlayView: View {
                     .help("Closes the game and everything else running in Wine.")
                 Button("Show Log") { model.showLaunchLog() }
             default:
-                Button("Choose Folder…") { choosingFolder = true }
-                    .disabled(isBusy)
-                Button("Import") { Task { await model.importInPlace() } }
-                    .disabled(isBusy || model.clientFolder == nil)
-                    .help("Register the client in place without modifying original game files.")
-                Button("Verify Integrity") { Task { await model.verifyClientIntegrity() } }
-                    .disabled(isBusy || model.clientFolder == nil)
-                Button("Show Log") { model.showLaunchLog() }
+                Menu("Client") {
+                    Button("Choose Folder…") { choosingFolder = true }
+                    Button("Import in Place") { Task { await model.importInPlace() } }
+                        .disabled(model.clientFolder == nil)
+                    Button("Show Log") { model.showLaunchLog() }
+                    Button("Diagnostics") { selection = .diagnostics }
+                }
+                .fixedSize()
+                .disabled(isBusy)
+                if let folder = model.clientFolder {
+                    if SafeFileInfo(lstatAt: IntegrityManifest.manifestURL(in: folder))?.isRegularFile == true {
+                        Button("Verify Files") { Task { await model.verifyClientIntegrity() } }
+                            .disabled(isBusy)
+                    } else {
+                        Button("Import") { Task { await model.importInPlace() } }
+                            .disabled(isBusy)
+                            .help("Record checksums so Verify Files can check the client later.")
+                    }
+                }
             }
             Spacer(minLength: 12)
             if wide {
