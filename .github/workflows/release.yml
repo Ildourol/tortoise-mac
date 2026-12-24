@@ -9,16 +9,16 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: Apple Silicon runner
+        description: macOS runner (Intel cross-compiles for arm64)
         type: choice
         default: macos-15
-        options: [macos-15, macos-26]
+        options: [macos-15, macos-26, macos-15-intel]
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
   cancel-in-progress: true
 
 jobs:
