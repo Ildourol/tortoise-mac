@@ -47,6 +47,7 @@ if [ "$make_dmg" -eq 1 ]; then
     ditto "$app" "$dmg_stage/Tortoise.app"
     ln -s /Applications "$dmg_stage/Applications"
     hdiutil create -volname "Tortoise $version" -srcfolder "$dmg_stage" -ov -format UDZO "dist/$name.dmg"
+    hdiutil verify "dist/$name.dmg"
     (cd dist && shasum -a 256 "$name.dmg" > "$name.dmg.sha256")
     echo "Packed dist/$name.dmg"
     cat "dist/$name.dmg.sha256"

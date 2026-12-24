@@ -7,12 +7,13 @@ version="$(tr -d '[:space:]' < VERSION)"
 build_number="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 app="build/Tortoise.app"
 
-swift build -c release --product Tortoise
-bin="$(swift build -c release --show-bin-path)/Tortoise"
+swift build -c release --product TortoiseApp
+bin="$(swift build -c release --show-bin-path)/TortoiseApp"
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/Tortoise"
+lipo "$app/Contents/MacOS/Tortoise" -verify_arch arm64
 
 if ! output="$(strip -S "$app/Contents/MacOS/Tortoise" 2>&1)"; then
     echo "$output" >&2

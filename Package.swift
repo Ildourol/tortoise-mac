@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .library(name: "TortoiseCore", targets: ["TortoiseCore"]),
-        .executable(name: "Tortoise", targets: ["Tortoise"]),
+        .executable(name: "TortoiseApp", targets: ["TortoiseApp"]),
         .executable(name: "tortoise", targets: ["tortoise"]),
     ],
     dependencies: [
@@ -17,8 +17,9 @@ let package = Package(
         .target(name: "TortoiseCore"),
         // Native macOS SwiftUI launcher app. `scripts/build-app.sh` wraps it into Tortoise.app.
         .executableTarget(
-            name: "Tortoise",
-            dependencies: ["TortoiseCore"]
+            name: "TortoiseApp",
+            dependencies: ["TortoiseCore"],
+            path: "Sources/Tortoise"
         ),
         // Developer & power-user CLI over TortoiseCore.
         .executableTarget(
