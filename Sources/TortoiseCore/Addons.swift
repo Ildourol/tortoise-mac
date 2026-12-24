@@ -457,7 +457,7 @@ public enum Addons {
 
     // MARK: - Install, update, remove
 
-    static let https: Set<String> = ["https"]
+    public static let https: Set<String> = ["https"]
 
     /// Validates a repository URL for git operations: allowed transport, non-empty host,
     /// no leading `-`, no control characters, no embedded credentials, and not blocked by `OctoIsolation`.

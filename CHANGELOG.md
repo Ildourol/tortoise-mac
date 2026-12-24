@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed & Added — WoWSilicon Reference Audit + Swift 6 CI Fixes (2026-12-24)
+- Cloned `https://github.com/WoWSilicon/WoWSilicon` (`2d383ff`) into read-only gitignored `upstream/wowsilicon/` and completed two parallel `agy` audits covering patches `0001`–`0013`, runtime/x87sidecar locks, DXVK 3.1/KosmicKrisp, `wowsilicon-audio.c`, release notes `3.0.0`–`3.2.2`, Swift services, and patching resources.
+- Updated `AGENTS.md`, `agents/{runtime,compatibility,architecture}.md`, `docs/{RUNTIME,UPSTREAM_SYNC,SECURITY}.md`, `THIRD_PARTY_NOTICES.md`, and `TASKS.md` with:
+  - Explicit **GPL-3.0-or-later clean-room wall** (do not copy WoWSilicon Swift source into MIT-licensed Tortoise).
+  - Explicit **zero-telemetry ban** (never adopt `TelemetryService`).
+  - Documented `MTLd3D v0.7.0` rollback in WoWSilicon `3.2.2`, cooperative `x87sidecar` (`0003`), `rosettax87` missing-license warning, and clean-room backlog (`P6-W01`–`P6-W07`).
+- Fixed the only 2 Swift 6 compiler errors surfaced by the first `macos-15` GitHub Actions run (`v0.1.0`):
+  - `Sources/TortoiseCore/Addons.swift:460`: made `static let https` `public`.
+  - `Sources/TortoiseCore/GameLauncher.swift:93`: `.unknownBinary(sha256: "", size: 0)`.
+
 ### Added — Phase 5: Tortoise SwiftUI App & Packaging Scripts (2026-12-24)
 - Updated `Package.swift` with the `Tortoise` SwiftUI executable target (zero third-party deps in both `TortoiseCore` and `Tortoise`).
 - Copied MIT-licensed OctoMac Nebula Vista visual assets into `assets/` (`AppIcon.icns`, `AppIcon.png`, `art/emblem.png`, `art/vista.jpg`, `fonts/Cinzel.ttf`, `fonts/OFL.txt`).

@@ -22,7 +22,9 @@ Instructions, guardrails, and operating contract for all human and AI agents wor
 
 ```text
 Project Mac client/
-├── upstream/octomac/       # READ-ONLY upstream reference (HEAD 248bb41, v0.1.17). NEVER edit directly.
+├── upstream/
+│   ├── octomac/            # READ-ONLY upstream reference (HEAD 248bb41, v0.1.17, MIT). NEVER edit.
+│   └── wowsilicon/         # READ-ONLY upstream reference (HEAD 2d383ff, GPL-3.0-or-later). NEVER edit or copy Swift source!
 ├── AGENTS.md               # This file
 ├── README.md               # Project overview & quick start
 ├── ROADMAP.md              # Phased roadmap (maintained throughout development)
@@ -35,7 +37,10 @@ Project Mac client/
 ```
 
 ### Protected Files and Functionality
-- **`upstream/octomac/`** — Strictly **read-only**. Do not modify, commit, or delete files inside `upstream/octomac/`. Sync upstream updates intentionally via documented procedures in [docs/UPSTREAM_SYNC.md](docs/UPSTREAM_SYNC.md).
+- **`upstream/octomac/` & `upstream/wowsilicon/`** — Strictly **read-only** (and gitignored from `tortoise-mac`). Do not modify, commit, or delete files inside `upstream/`.
+  - **CRITICAL license boundary (`WoWSilicon`)**: `upstream/wowsilicon/` is **GPL-3.0-or-later** (`Copyright (C) 2025 tairasu`). **Tortoise is MIT-licensed** — NEVER copy GPL-3.0 Swift source code from `upstream/wowsilicon/`. Use it only to understand concepts, verify Wine/DXVK patches (`0001`–`0013` are LGPL-2.1+), check lock hashes, and download pinned runtime binaries/MIT/zlib components.
+  - **Zero-telemetry rule**: Never adopt WoWSilicon's `TelemetryService` (it sends `install_id` and user `realmlist` to an external worker). Tortoise stays strictly zero-telemetry.
+  - Sync upstream updates intentionally via documented procedures in [docs/UPSTREAM_SYNC.md](docs/UPSTREAM_SYNC.md).
 - **User's original game client** — Strictly **read-only** as an import source. Never overwrite, patch in place, or delete files in the user's original client directory without explicit written authorization.
 - **Working upstream components (do not unnecessarily rewrite)**:
   - `Bencode.swift` (BEP 3 codec, depth/overflow hardened)
@@ -117,7 +122,10 @@ Project Mac client/
 1. Core library target must remain **zero third-party SwiftPM dependencies**.
 2. Pin any CLI/tool dependency in `Package.resolved` and record it in `THIRD_PARTY_NOTICES.md` (upstream `octomac` omitted `swift-argument-parser 1.8.2` — we fix that).
 3. All downloaded runtime binaries/archives (Wine, x87sidecar, winerosetta, D9VK, FEX) must remain pinned by **exact byte size and SHA-256** and use **HTTPS-only** URLs.
-4. Honor LGPL/GPL obligations: do **not** mirror WoWSilicon's FEX arm64 runtime (`Preview3.3.0`) unless complete corresponding source for unpublished arm64 patches (`0014`–`0018`) is available.
+4. Honor LGPL/GPL obligations:
+   - Do **not** copy GPL-3.0 Swift source code from `upstream/wowsilicon/` into MIT-licensed Tortoise.
+   - Do **not** mirror WoWSilicon's FEX arm64 runtime (`Preview3.3.0`) unless complete corresponding source for unpublished arm64 patches (`0014`–`0018`) is available.
+   - Never bundle `rosettax87` (no license file in `upstream/wowsilicon/`); keep MIT-licensed `x87sidecar` `v1.7.0`.
 5. Do not add new third-party dependencies, auto-downloaded DLLs, or unpinned runtime sources without documenting license, provenance, checksum policy, and rationale in `docs/DECISIONS.md` and `THIRD_PARTY_NOTICES.md`.
 
 ---

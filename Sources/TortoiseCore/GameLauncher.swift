@@ -90,7 +90,7 @@ public struct PreparedClient: Sendable, Equatable {
         executable: String = "WoW.exe",
         renderer: Renderer,
         viaVanillaFixes: Bool = false,
-        exeSignature: ExeSignatureGate.Decision = .unknownBinary,
+        exeSignature: ExeSignatureGate.Decision = .unknownBinary(sha256: "", size: 0),
         notes: [String] = [],
         vanillaFixesWillAsk: Bool = false,
         cache: Cache = .absent

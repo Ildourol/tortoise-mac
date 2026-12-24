@@ -56,3 +56,11 @@ Protected assets:
 - [ ] Enforce max entry count, max uncompressed total size, and max single-file compression ratio warning/cap (zip-bomb defense).
 - [ ] Check free disk space against extracted size + staging headroom before extraction.
 - [ ] Never write outside the staging directory.
+
+---
+
+## 5. Additional Guardrails From `upstream/wowsilicon` (`2d383ff`)
+
+- **Zero telemetry (strict ban):** Never adopt WoWSilicon's `TelemetryService` (transmits `install_id` and user `realmlist` to `telemetry.wowsilicon.workers.dev`).
+- **License isolation:** Never copy GPL-3.0-or-later Swift source from `upstream/wowsilicon/` into MIT-licensed Tortoise. Never bundle `rosettax87` (no license file present in upstream repo).
+- **Wine bottle path guard:** Reject `/`, `~`, and macOS system directories whenever custom Wine prefix/bottle paths are supported.

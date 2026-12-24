@@ -93,3 +93,46 @@ Implemented in `Sources/TortoiseCore/{RuntimeConfig,RuntimeInstaller,DisplayMatc
   swift run tortoise runtime status
   swift run tortoise runtime plan "/path/to/1.18.1-7272-Hotfix-2026-04-12"
   ```
+
+---
+
+## 7. Verified WoWSilicon Upstream Findings (`upstream/wowsilicon` @ `2d383ff`)
+
+> **License wall**: `WoWSilicon` app Swift code is **GPL-3.0-or-later** (`Copyright (C) 2025 tairasu`). Tortoise is MIT-licensed — **do not copy GPL-3.0 Swift source**. Reimplement ideas cleanly and rely on pinned runtime archives/patches.
+
+### 7.1 Wine Patches (`Packaging/WineRuntime/patches/0001`–`0013`, LGPL-2.1+)
+- **`0001`** (`winemac.drv`): `impl_from_client_surface(...)` cast fix for `dxmt_macdrv_win_data`.
+- **`0002`** (`wined3d`): Relaxes MoltenVK FL10 feature checks (`geometryShader`, `pipelineStatisticsQuery`, `shaderCullDistance`).
+- **`0003`** (`ntdll`): Cooperative `x87sidecar` Mach handshake (`X87_SIDECAR_BOOTSTRAP`, `X87_COOP_MSGH_ID = 0x78383721`) — works **without `get-task-allow`** for signed/notarized apps.
+- **`0004`** (`winemac.drv`): Normalizes top-level client surface origin to `(0, 0)`.
+- **`0005`** (`winemac.drv`): Uses macOS input-source language in `get_layout_hkl`.
+- **`0006`** (`dsound`): Hot-switches audio output when macOS default playback device changes (AirPods/Bluetooth without restart).
+- **`0007`** (`winecoreaudio.drv`): Apple `kAudioUnitSubType_SpatialMixer` (`off`/`fixed`) + dynamic-range normalization (`threshold 0.12`, `ratio 0.25`, `makeup 1.8`).
+- **`0008`** (`wininet`): Short-circuits dead legacy `/alert` GET requests (`WOWSILICON_BLOCK_LEGACY_ALERTS`).
+- **`0009`** (`winemac.drv`): Debounces unchanged `applicationDidChangeScreenParameters:` callbacks (eliminates EDR headroom stutter).
+- **`0010`** (`winemac.drv`): Replaces `[NSCursor hide]` with 1×1 transparent cursor to stop 120 Hz Metal present stalls (~107 fps drops).
+- **`0011`** (`winemac.drv`): Drops trackpad momentum-phase scroll events so camera zoom does not overshoot.
+- **`0012`** (`winemac.drv`): Weak-links `GameController.framework` and adds `GCMouse` raw delta input (`MOUSE_MOVED_RAW`).
+- **`0013`** (`ntdll`/`shell32`): Keeps Windows user profile inside Wine prefix instead of creating `$HOME/Wine`.
+
+### 7.2 Lock Facts & Cautionary Notes
+- **Wine base**: `WineAndAqua/wine` branch `wine-11.13-macos`, commit `37540b5d94ac1c86e2599ef55d7f3a15e3237ce8`.
+- **MTLd3D rollback**: `3.2.0` tried `0.10.0`, but `3.2.2` **reverted MTLd3D back to `v0.7.0`** as a hotfix (`docs/releases/3.2.2.md:3`). Keep `wine-runtime-r17` (`MTLd3D v0.7.0`) as Tortoise's baseline.
+- **x87sidecar `v1.7.0`**: MIT (`Copyright (c) 2025 Lifeisawful`), tarball SHA-256 `b768336e0ad556807156cecd533423285c8ec654f4fdb9c0623124d8b12c0865`, binary SHA-256 `30c151a7f5b583ca2a2b51f57b1b52d5ad3a3ede7b87d782c27c950486e9a10f`.
+- **DXVK 3.1 + KosmicKrisp** (macOS 26+, experimental): `dxvk-3.1-cursor-scale.patch` adds `d3d9.enlargeHardwareCursor` (`1|2|4`); `dxvk-3.1-kosmickrisp.patch` disables unsupported features; `install-kosmickrisp.sh` installs dual Vulkan ICDs (`MoltenVK_icd.json` + `KosmicKrisp_icd.json`).
+- **Audio helper**: `tools/wine-audio-helper/wowsilicon-audio.c` (compiled to `wowsilicon-audio.exe`) supports `list`, `snapshot`, `set`, `clear`, `set-input`, `clear-input`, and stereo `test` tone.
+
+### 7.3 Clean-Room Adoption Plan for Tortoise
+| Feature | Action | Notes |
+|---|---|---|
+| Option-as-Alt (`LeftOptionIsAlt`/`RightOptionIsAlt` in `user.reg`) | **ADOPT (clean-room)** | Pure Wine `Mac Driver` registry toggle; great macOS WoW keybind win. |
+| `dxvk.conf` (`d3d9.enlargeHardwareCursor`) & `mtld3d.conf` (`cursor.scale`, HDR) | **ADOPT (clean-room)** | Fixes tiny Retina cursors without modifying `WoW.exe`. |
+| Custom `KEY=VALUE` env-var editor (stripping protected keys) | **ADOPT (clean-room)** | Safe power-user override panel. |
+| Wine bottle path guard (reject `/`, `~`, system dirs) | **ADOPT (clean-room)** | Defense-in-depth for custom prefix paths. |
+| Folder R/W troubleshooting probes + `os.OSSignposter` | **ADOPT (clean-room)** | Local diagnostics & profiling with zero network/telemetry. |
+| Spatial audio / normalize toggles + audio device picker | **EVALUATE** | Verify `wowsilicon-audio.exe` presence in `wine-runtime-r17` on MacBook Air M4. |
+| KosmicKrisp Vulkan driver (macOS 26+) | **EVALUATE** | Check provenance/license of `dxvk-kosmickrisp/d3d9.dll` first. |
+| `libDllLdr.dll` (`DivxDecoder.dll` patch) | **EVALUATE** | Test only if needed on Turtle WoW `1.18.1-7272`. |
+| `rosettax87` | **SKIP** | No license file in repo; keep MIT `x87sidecar` `v1.7.0`. |
+| `libSiliconPatch` / `vanilla-tweaks.exe` | **SKIP (default OFF)** | Hardcoded for stock 1.12.1/3.3.5a; unverified on Turtle WoW `1.18.1-7272`. |
+| `TelemetryService` | **NEVER** | Sends `install_id` + user `realmlist` externally; violates Tortoise privacy contract. |

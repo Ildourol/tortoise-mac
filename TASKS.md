@@ -117,3 +117,12 @@ Legend: `[x]` Done · `[ ]` Pending · `[!]` Blocked / Needs user input or Apple
 - [ ] **P6-06** Test addon browse/search/install/update/remove/favorites/custom repo workflows.
 - [ ] **P6-07** Test custom MPQ import, enable/disable, conflict detection, and rollback.
 - [ ] **P6-08** Record verified Apple Silicon hardware benchmarks and compatibility sign-offs in `docs/TESTING.md` and `docs/CLIENT_COMPATIBILITY.md`.
+
+### Optional Clean-Room Additions (Inspired by `upstream/wowsilicon` @ `2d383ff`, zero GPL-3.0 code copy)
+- [ ] **P6-W01** Fix `macos-15` Swift 6 CI compiler errors (`Addons.swift:460` `public static let https`, `GameLauncher.swift:93` `.unknownBinary(sha256:size:)`) and verify green `v0.1.0` DMG release.
+- [ ] **P6-W02** Add clean-room **Option-as-Alt** toggle (`LeftOptionIsAlt` / `RightOptionIsAlt` under `HKCU\Software\Wine\Mac Driver`).
+- [ ] **P6-W03** Add clean-room **`dxvk.conf` (`d3d9.enlargeHardwareCursor`) & `mtld3d.conf` (`cursor.scale`, HDR)** generator for crisp Retina cursors.
+- [ ] **P6-W04** Expose **Spatial Audio & Audio Normalization** toggles writing control files (already wired in `GameLauncher.swift:508-513`).
+- [ ] **P6-W05** Add **custom `KEY=VALUE` env-var editor** (stripping protected keys) and **Wine bottle path safety guard** (reject `/`, `~`, system dirs).
+- [ ] **P6-W06** Add active folder R/W troubleshooting probes and local `os.OSSignposter` launch profiling.
+- [ ] **P6-W07** Evaluate `wowsilicon-audio.exe` device picker, `KosmicKrisp` (macOS 26+), and `libDllLdr.dll` on MacBook Air M4.

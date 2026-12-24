@@ -28,6 +28,7 @@ Role guide for the **UI Agent**. Read [AGENTS.md](../AGENTS.md), [docs/REQUIREME
 3. Never hide unexpected files or silent patch failures; surface clear, actionable status banners and confirmation sheets.
 4. Keep experimental options (FEX, unverified DLL mods, unverified exe tweaks) clearly labeled and off by default.
 5. Note that UI snapshot tests and SwiftUI previews require macOS.
+6. **WoWSilicon clean-room additions** (see [docs/RUNTIME.md](../docs/RUNTIME.md) §7.3): never copy GPL-3.0 SwiftUI views from `upstream/wowsilicon/`. Future clean-room UI candidates: Option-as-Alt toggle, `dxvk.conf`/`mtld3d.conf` cursor-scale picker, spatial/normalized audio toggles, and custom `KEY=VALUE` env-var editor. Never add telemetry opt-in/opt-out banners — Tortoise stays strictly zero-telemetry.
 
 ## Key References
 

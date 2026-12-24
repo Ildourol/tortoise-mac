@@ -14,8 +14,9 @@ Role guide for the **Architecture Agent**. Read [AGENTS.md](../AGENTS.md), [TASK
 
 ## Guardrails
 
-1. Never edit `upstream/octomac/`.
-2. Keep the core library free of third-party SwiftPM dependencies (matching `OctoCore` in `upstream/octomac/Package.swift:16-18`).
+1. Never edit `upstream/octomac/` or `upstream/wowsilicon/`.
+2. **Respect license boundaries**: `upstream/octomac/` is MIT (code reusable with attribution); `upstream/wowsilicon/` is **GPL-3.0-or-later** (read-only reference only — never copy its Swift source into MIT-licensed Tortoise).
+3. Keep the core library (`TortoiseCore`) free of third-party SwiftPM dependencies.
 3. Keep all non-UI logic in the core library and testable offline without SwiftUI or live network access.
 4. Keep Swift 6.0 strict concurrency and macOS 15.0+ minimum target.
 5. Prefer thin protocol/adapter boundaries around working upstream components instead of rewriting `Bencode`, `AddonCheckout`, `DisplayMatch`, `DllsTxt`, `ModReleases`, `PEVersion`, `PieceVerifier`, `MacCrashReport`, or `MPQ`.

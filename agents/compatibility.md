@@ -19,6 +19,7 @@ Role guide for the **Compatibility Agent**. Read [AGENTS.md](../AGENTS.md), [doc
 4. Never fabricate executable offsets, patch bytes, or SHA-256 hashes. Mark unknown values `TBD` or **Assumption / Unverified**.
 5. For every mod evaluated, document: supported build, expected benefit, Rosetta 2 status, FEX status, known conflicts, install requirements, verification method, and rollback procedure.
 6. Preserve player-owned copies of DLLs and never overwrite the user's original `WoW.exe`.
+7. **WoWSilicon patching resources warning** (`upstream/wowsilicon/Sources/WoWSiliconSwift/Resources/Patching/`): treat `libSiliconPatch/vanilla`, `vanilla-tweaks.exe`, `libDllLdr.dll` (`DivxDecoder.dll` patcher), and `dxvk-kosmickrisp/d3d9.dll` as **unverified on Turtle WoW `1.18.1-7272`** — keep OFF by default until individually tested on a disposable copy on Apple Silicon. Never copy GPL-3.0 Swift code from `upstream/wowsilicon/`.
 
 ## Key References
 

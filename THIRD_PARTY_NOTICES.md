@@ -9,6 +9,7 @@ This project is derived from **OctoMac** (`OctoMacLauncher 0.1.17`, commit `248b
 | Project | URL / Ref | License | Copyright / Notes |
 |---|---|---|---|
 | **OctoMac (OctoMacLauncher)** | `https://gitlab.com/noinstances/octomac` (snapshot `upstream/octomac`, commit `248bb41`, v0.1.17) | MIT | `Copyright (c) 2026 noinstances`. Full notice preserved in [LICENSE](LICENSE). |
+| **WoWSilicon** *(reference only — no Swift code copied)* | `https://github.com/WoWSilicon/WoWSilicon` (snapshot `upstream/wowsilicon`, commit `2d383ff`, v3.2.2) | **GPL-3.0-or-later** (`Copyright (C) 2025 tairasu`) | Read-only reference for Wine patches, runtime lock hashes, and compatibility notes. **Do not copy GPL-3.0 Swift source into MIT-licensed Tortoise.** |
 
 ---
 

@@ -8,8 +8,8 @@ Procedure for incorporating future improvements from **OctoMac** and **WoWSilico
 
 | Upstream | URL | Pinned Ref / Version | License | Local Location |
 |---|---|---|---|---|
-| **OctoMac** | `https://gitlab.com/noinstances/octomac` | `248bb41` (`OctoMacLauncher 0.1.17`) | MIT | `upstream/octomac/` (read-only) |
-| **WoWSilicon** | `https://github.com/WoWSilicon/WoWSilicon` | `wine-runtime-r17`, `v3.2.2`, `Preview3.3.0` (experimental FEX) | GPL-3.0 (app), LGPL-2.1+ (Wine), MIT (`winerosetta`, `x87sidecar`, FEX), zlib (MTLd3D, D9VK) | Downloaded on demand by SHA-256 pin; never committed |
+| **OctoMac** | `https://gitlab.com/noinstances/octomac` | `248bb41` (`OctoMacLauncher 0.1.17`) | MIT | `upstream/octomac/` (read-only, gitignored) |
+| **WoWSilicon** | `https://github.com/WoWSilicon/WoWSilicon` | `2d383ff` (`v3.2.2`, `wine-runtime-r17`, `x87sidecar v1.7.0`, `Preview3.3.0` experimental FEX) | **GPL-3.0-or-later** (app Swift source), LGPL-2.1+ (Wine & patches `0001`–`0013`), MIT (`winerosetta`, `x87sidecar`, `vanilla-tweaks`, FEX), zlib (MTLd3D, D9VK) | `upstream/wowsilicon/` (read-only, gitignored; **NEVER copy GPL-3.0 Swift code**) |
 
 ---
 
@@ -42,9 +42,16 @@ To keep upstream merges clean, separate code into:
 
 ## 4. Sync Procedure (WoWSilicon)
 
-1. Watch `https://github.com/WoWSilicon/WoWSilicon/releases` for updates to Wine runtime, `x87sidecar`, `winerosetta`, DXVK/D9VK, MTLd3D, FEX, and KosmicKrisp.
-2. Before bumping any pin in `LauncherHome`:
+1. Refresh the read-only local reference (never commit edits inside it):
+   ```bash
+   git -C upstream/wowsilicon fetch origin
+   git -C upstream/wowsilicon log --oneline 2d383ff..origin/main
+   ```
+2. Watch `https://github.com/WoWSilicon/WoWSilicon/releases` and inspect `Packaging/WineRuntime/{runtime-lock.json,artifact-lock.json,patches/}` and `Packaging/X87Sidecar/x87sidecar-lock.json`.
+3. **GPL-3.0 clean-room rule**: Do **not** copy Swift source files from `upstream/wowsilicon/` into MIT-licensed Tortoise. Reimplement useful ideas cleanly (and **never** adopt `TelemetryService`).
+4. Before bumping any runtime pin in `Sources/TortoiseCore/RuntimeConfig.swift`:
    - Confirm **exact byte size** and **SHA-256** checksum over **HTTPS**.
-   - Confirm **license compliance** — never mirror binaries whose complete corresponding LGPL/GPL source is unpublished (e.g., `Preview3.3.0` arm64 Wine patches `0014`–`0018`).
+   - Confirm **MTLd3D regressions** (e.g., `3.2.2` reverted MTLd3D from `0.10.0` back to `v0.7.0`).
+   - Confirm **license compliance** — never mirror binaries whose complete corresponding LGPL/GPL source is unpublished (e.g., `Preview3.3.0` arm64 Wine patches `0014`–`0018`), and never bundle `rosettax87` (no license file in repo).
    - Update `THIRD_PARTY_NOTICES.md` and `docs/RUNTIME.md`.
-   - Keep new preview/experimental runtimes flagged **Experimental** until tested on physical Apple Silicon macOS with clean Turtle WoW 1.18.1.
+   - Keep new preview/experimental runtimes (FEX, KosmicKrisp / DXVK 3.1) flagged **Experimental** until tested on physical Apple Silicon macOS with clean Turtle WoW `1.18.1-7272`.
