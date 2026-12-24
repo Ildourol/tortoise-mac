@@ -1,0 +1,106 @@
+# Tortoise
+
+Standalone, open-source Apple Silicon macOS launcher for running your own clean **Turtle WoW 1.18.1** client against your own server — derived from [OctoMac](https://gitlab.com/noinstances/octomac) (`v0.1.17`, commit `248bb41`) and referencing [WoWSilicon](https://github.com/WoWSilicon/WoWSilicon), with OctoWoW game-service dependencies removed.
+
+---
+
+## Features
+
+- **Same clean dark-glass layout as OctoMac:** 214 pt left sidebar (`Play`, `Server`, `Addons`, `Mods`, `Patches`, `Display`, `Settings`, `Diagnostics`, `About`) with `Friz Quadrata` / `Cinzel` typography and `⌘1`–`⌘9` shortcuts.
+- **Your client, your server:** Import an existing local client folder (read-only registration or verified copy, external SSD supported) or install from a user-supplied ZIP archive with Zip Slip, symlink, and zip-bomb pre-flight checks.
+- **Zero OctoWoW game coupling:** No OctoWoW client downloads, manifests, automatic game updates, executable replacements, `oldClientArchives` deletions (`patch-6.mpq` / `patch-7.mpq` collision eliminated), `OctoSite` hidden WebKit scraping, or Project Reforged default packs.
+- **Protected realmlist & server profiles:** Store local/LAN or remote server profiles (`servers.json`). Tortoise backs up original `realmlist.wtf` and `WTF/Config.wtf` before applying changes, updates both realm keys, comments out overriding `set patchlist` lines, and blocks `octowow.st` redirects.
+- **Clean-vanilla Apple Silicon runtime:** Pinned HTTPS downloads from WoWSilicon (`wine-runtime-r17` under Rosetta 2 default, experimental `wine-fex-r18` on macOS 26.5+). Launches unmodified `WoW.exe` directly with MTLd3D by default; `VanillaFixes.exe`, D9VK `d3d9.dll`, and `winerosetta.dll` are strictly opt-in. Includes Retina, window mode, MTLd3D color space, battery-aware FPS cap, and Metal performance HUD controls.
+- **Decoupled addon management:** Browse/search custom JSON catalogs (`addon-repos.json`, HTTPS or local `file://`), install/update/remove addons via shallow HTTPS git clones without ever running `git` inside addon folders, manage favorites, and parse multi-interface `.toc` headers with bounded reads.
+- **Optional custom MPQ `PatchManager`:** Starts empty (zero optional MPQs installed by default). Protects base client archives, validates MPQ headers + SHA-256 checksums, detects conflicts, supports enable/disable, Trash removal with backups, rollback, and opt-in HTTPS-only custom patch repositories.
+- **Diagnostics & safety:** Zero-network redacted diagnostics export (usernames, emails, IPv4 addresses, tokens, and account/password entries stripped), strict `lstat` symlink containment, SHA-256-keyed staging, and clean launcher uninstall that always preserves your game client.
+
+---
+
+## Download (DMG / ZIP)
+
+Pre-built Apple Silicon binaries are built automatically by GitHub Actions on `macos-15` when a release tag (`v*`) is pushed:
+
+1. Download **`Tortoise-<version>-macOS-arm64.dmg`** (and optionally `.sha256`) from **[Releases](https://github.com/Ildourol/tortoise-mac/releases)**.
+2. Open the DMG and drag **Tortoise.app** to **Applications**.
+3. **First launch (unnotarized open-source build):** If macOS Gatekeeper warns about an unidentified developer, right-click **Tortoise.app** → **Open**, or run:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/Tortoise.app
+   ```
+
+> **Note:** No World of Warcraft or Turtle WoW game client files are included or distributed. Always supply your own legally acquired client.
+
+---
+
+## Requirements
+
+- **Mac:** Apple Silicon (M1/M2/M3/M4+) running **macOS 15.0+** (experimental FEX runtime requires **macOS 26.5+**).
+- **Rosetta 2** (for default Wine r17 runtime):
+  ```bash
+  softwareupdate --install-rosetta --agree-to-license
+  ```
+- **Optional (for git-based addons):** Xcode Command Line Tools (`xcode-select --install`).
+- **Build from source:** Xcode 16+ / Swift 6.0.
+
+---
+
+## Build From Source & Create DMG
+
+```bash
+git clone https://github.com/Ildourol/tortoise-mac.git
+cd tortoise-mac
+
+swift test                      # Run offline test suite
+scripts/make-signing-cert.sh    # Optional: keep macOS folder permissions across rebuilds
+scripts/build-app.sh            # Builds build/Tortoise.app
+open build/Tortoise.app
+
+# Package release DMG + ZIP + SHA-256 checksums:
+scripts/package-release.sh --dmg
+```
+
+A headless CLI (`tortoise`) is also included:
+
+```bash
+swift run tortoise inspect "/path/to/1.18.1-7272"
+swift run tortoise runtime status
+swift run tortoise runtime plan "/path/to/1.18.1-7272"
+swift run tortoise launch "/path/to/copy-of-1.18.1-7272" --host <server-ip>
+```
+
+---
+
+## Project Structure
+
+```text
+├── Package.swift                 # Swift 6.0 package (TortoiseCore, Tortoise UI, tortoise CLI, TortoiseCoreTests)
+├── Sources/
+│   ├── TortoiseCore/             # Zero-dependency core library (client, server, runtime, addons, MPQ, patches)
+│   ├── Tortoise/                 # SwiftUI macOS app (OctoMac-derived Nebula Vista dark-glass layout)
+│   └── TortoiseCLI/              # Power-user CLI (swift-argument-parser)
+├── Tests/TortoiseCoreTests/      # Offline Swift Testing suites
+├── assets/                       # MIT-licensed icons, emblem, vista art, and Cinzel font (OFL 1.1)
+├── scripts/                      # build-app.sh, make-signing-cert.sh, package-release.sh
+├── .github/workflows/release.yml # Automatic macOS-15 test, DMG/ZIP build, and tag release workflow
+├── docs/                         # Architecture, compatibility matrix, security, runtime, roadmap docs
+└── agents/                       # Agent operating guides
+```
+
+---
+
+## Status
+
+- **Phases 1–5:** Source complete (audit, `TortoiseCore`, `tortoise` CLI, SwiftUI `Tortoise` app, packaging scripts, and GitHub Actions macOS DMG release workflow).
+- **Phase 6 (Pending):** First `swift test`, UI verification, and clean Turtle WoW `1.18.1-7272` launch testing on Apple Silicon (MacBook Air M4).
+
+See [ROADMAP.md](ROADMAP.md), [TASKS.md](TASKS.md), [CHANGELOG.md](CHANGELOG.md), and [docs/CLIENT_COMPATIBILITY.md](docs/CLIENT_COMPATIBILITY.md) for details.
+
+---
+
+## License & Credits
+
+MIT License — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Preserves upstream attribution: `Copyright (c) 2026 noinstances` (OctoMac) and `Copyright (c) 2026 Project Contributors`.
+
+- **OctoMac:** `https://gitlab.com/noinstances/octomac` (MIT)
+- **WoWSilicon:** `https://github.com/WoWSilicon/WoWSilicon` (GPL-3.0)

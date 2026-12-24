@@ -1,0 +1,655 @@
+import Foundation
+
+public enum Renderer: String, Codable, Sendable, CaseIterable {
+    /// Uses D9VK only when a pinned D9VK `d3d9.dll` is present/deployed; otherwise MTLd3D (builtin).
+    case automatic
+    /// D9VK 1.10.3 over MoltenVK (Rosetta 2 runtime only; falls back to MTLd3D if unavailable).
+    case dxvk
+    /// MTLd3D: Direct3D 9 translated straight to Metal (builtin in Wine r17 & FEX r18).
+    case mtld3d
+}
+
+public enum X87Engine: String, Codable, Sendable {
+    case sidecar, none
+}
+
+/// Controls whether Tortoise places `d3d9.dll` (D9VK 1.10.3) into the client folder (`P3-02`).
+public enum D9VKPolicy: String, Codable, Sendable, CaseIterable {
+    /// Default for clean vanilla Turtle WoW `1.18.1-7272`: never modify client folder; use builtin MTLd3D.
+    case none
+    /// Use `d3d9.dll` if the user already has the exact pinned D9VK build in their client folder.
+    case useExistingIfPinned
+    /// Opt-in: back up any existing `d3d9.dll` and copy the SHA-256-verified D9VK from Tortoise's kit.
+    case deployFromKit
+}
+
+/// Controls whether Tortoise places `mods/winerosetta.dll` into the client folder (`P3-08`).
+public enum WineRosettaPolicy: String, Codable, Sendable, CaseIterable {
+    /// Default for clean vanilla Turtle WoW `1.18.1-7272`: do not add `mods/winerosetta.dll` or edit `dlls.txt`.
+    case none
+    /// Opt-in (Rosetta 2 only): copy SHA-256-verified `winerosetta.dll` to `mods/` and load it first in `dlls.txt`.
+    case deployToMods
+}
+
+/// Launch configuration for a clean vanilla Turtle WoW `1.18.1-7272` client.
+/// All OctoWoW-specific patching (`OctoExe`, `ExeTweaks`, `transmogfix.dll`, `OctoLogin.dll`) is excluded.
+public struct LaunchOptions: Sendable, Equatable {
+    public var renderer: Renderer
+    public var d9vkPolicy: D9VKPolicy
+    public var wineRosettaPolicy: WineRosettaPolicy
+    /// Off by default because clean Turtle WoW `1.18.1-7272` does NOT ship `VanillaFixes.exe`.
+    public var useVanillaFixesIfPresent: Bool
+    /// Clears `<client>/WDB` before launch to prevent stale server-cache crashes.
+    public var clearWDBBeforeLaunch: Bool
+    /// Optional server profile applied & verified before launch via `RealmlistManager`.
+    public var serverProfile: ServerProfile?
+
+    public init(
+        renderer: Renderer = .automatic,
+        d9vkPolicy: D9VKPolicy = .none,
+        wineRosettaPolicy: WineRosettaPolicy = .none,
+        useVanillaFixesIfPresent: Bool = false,
+        clearWDBBeforeLaunch: Bool = true,
+        serverProfile: ServerProfile? = nil
+    ) {
+        self.renderer = renderer
+        self.d9vkPolicy = d9vkPolicy
+        self.wineRosettaPolicy = wineRosettaPolicy
+        self.useVanillaFixesIfPresent = useVanillaFixesIfPresent
+        self.clearWDBBeforeLaunch = clearWDBBeforeLaunch
+        self.serverProfile = serverProfile
+    }
+}
+
+public struct PreparedClient: Sendable, Equatable {
+    public let executable: String
+    public let renderer: Renderer
+    public let viaVanillaFixes: Bool
+    public let exeSignature: ExeSignatureGate.Decision
+    public var notes: [String]
+    public var vanillaFixesWillAsk: Bool
+    public var cache: Cache
+
+    public enum Cache: Sendable, Equatable {
+        case cleared
+        case absent
+        case skipped
+        case notCleared(String)
+    }
+
+    public var cacheLine: String {
+        switch cache {
+        case .cleared: "WDB folder: cleared before this start"
+        case .absent: "WDB folder: none to clear"
+        case .skipped: "WDB folder: left intact (disabled by option)"
+        case .notCleared(let why): "WDB folder: couldn't be cleared (\(why))"
+        }
+    }
+
+    public init(
+        executable: String = "WoW.exe",
+        renderer: Renderer,
+        viaVanillaFixes: Bool = false,
+        exeSignature: ExeSignatureGate.Decision = .unknownBinary,
+        notes: [String] = [],
+        vanillaFixesWillAsk: Bool = false,
+        cache: Cache = .absent
+    ) {
+        self.executable = executable
+        self.renderer = renderer
+        self.viaVanillaFixes = viaVanillaFixes
+        self.exeSignature = exeSignature
+        self.notes = notes
+        self.vanillaFixesWillAsk = vanillaFixesWillAsk
+        self.cache = cache
+    }
+}
+
+public struct LaunchPlan: Sendable, Equatable {
+    public let executable: URL
+    public let arguments: [String]
+    public let environment: [String: String]
+    public let workingDirectory: URL
+
+    public init(executable: URL, arguments: [String], environment: [String: String], workingDirectory: URL) {
+        self.executable = executable
+        self.arguments = arguments
+        self.environment = environment
+        self.workingDirectory = workingDirectory
+    }
+}
+
+/// Launches a clean user-supplied Turtle WoW `1.18.1-7272` client through Wine on Apple Silicon.
+/// Derived from `upstream/octomac/Sources/OctoCore/GameLauncher.swift` with zero OctoWoW dependencies:
+/// - Launches clean `WoW.exe` directly (never builds `WoW_Octo.exe`, never applies unverified binary patches)
+/// - Never strips `transmogfix.dll` or touches `twdiscord.dll` / `twloader.dll` / `TurtleWoW.exe` / `TWPatcher.exe`
+/// - Enforces `RealmlistManager` backup + OctoWoW override check when a `ServerProfile` is supplied
+/// - Keeps D9VK, `winerosetta.dll`, and `VanillaFixes.exe` strictly opt-in
+public struct GameLauncher: Sendable {
+    public static let winerosettaEntry = "mods/winerosetta.dll"
+    public static let earlierLogs = 4
+    public static let maxCrashLogBytes: Int64 = 4 << 20
+
+    public var paths: LauncherPaths
+    public var runtime: WineRuntime
+
+    public init(paths: LauncherPaths = LauncherPaths(), runtime: WineRuntime = .rosetta) {
+        self.paths = paths
+        self.runtime = runtime
+    }
+
+    public var wineDirectory: URL { paths.wineDirectory(for: runtime) }
+    public var wineLoader: URL { wineDirectory.appending(path: "bin/wine", directoryHint: .notDirectory) }
+    public var wineServer: URL { wineDirectory.appending(path: "bin/wineserver", directoryHint: .notDirectory) }
+    public var prefixDirectory: URL { paths.prefixDirectory(for: runtime) }
+    public var logURL: URL { paths.launchLogURL }
+
+    public var earlierLogURLs: [URL] {
+        (1...Self.earlierLogs).map {
+            paths.logsDirectory.appending(path: "last-launch.\($0).log", directoryHint: .notDirectory)
+        }
+    }
+
+    // MARK: - Environment
+
+    /// Builds a clean Wine environment by stripping steering variables that could hijack Wine,
+    /// renderers, or x87 translation.
+    public func baseEnvironment(from source: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+        let steeringPrefixes = [
+            "WINE", "DYLD_", "DXVK_", "MVK_", "VK_", "MTL_", "MTLD3D_",
+            "X87_", "ROSETTA_X87", "WOWSILICON_", "FEX_",
+        ]
+        var environment = source.filter { key, _ in
+            !steeringPrefixes.contains { key.hasPrefix($0) }
+        }
+        environment["HOME"] = paths.wineHomeDirectory.path(percentEncoded: false)
+        environment["WINEPREFIX"] = prefixDirectory.path(percentEncoded: false)
+        if runtime == .rosetta {
+            let lib = wineDirectory.appending(path: "lib", directoryHint: .isDirectory)
+            environment["DYLD_FALLBACK_LIBRARY_PATH"] = [
+                lib.appending(path: "external").path(percentEncoded: false),
+                lib.path(percentEncoded: false),
+                "/usr/local/lib",
+                "/usr/lib",
+            ].joined(separator: ":")
+        }
+        environment["WINEDEBUG"] = "-all"
+        environment["LANG"] = "en_US.UTF-8"
+        environment["LC_ALL"] = "en_US.UTF-8"
+        return environment
+    }
+
+    // MARK: - Prefix
+
+    public var prefixReady: Bool {
+        SafeFileInfo(lstatAt: prefixDirectory.appending(path: "system.reg", directoryHint: .notDirectory)) != nil
+            && SafeFileInfo(lstatAt: prefixDirectory.appending(path: "drive_c", directoryHint: .isDirectory))?.isDirectory == true
+    }
+
+    /// Initializes the Wine prefix for the selected runtime (separate prefixes for Rosetta 2 vs FEX).
+    public func ensurePrefix() async throws {
+        guard !prefixReady else { return }
+        try FileManager.default.createDirectory(at: paths.wineHomeDirectory, withIntermediateDirectories: true)
+        var environment = baseEnvironment()
+        // Suppress Wine Mono and Gecko download prompts.
+        environment["WINEDLLOVERRIDES"] = "mshtml=;mscoree="
+        let boot = try await ToolRunner.run(wineLoader, ["wineboot", "-u"], environment: environment, timeout: .seconds(300))
+        _ = try? await ToolRunner.run(wineServer, ["-w"], environment: environment, timeout: .seconds(120))
+        guard prefixReady else { throw RuntimeError.prefixFailed(boot.output) }
+        // Disable automatic proxy lookup so legacy WoW quits promptly instead of timing out.
+        let internet = #"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings"#
+        _ = try? await ToolRunner.run(wineLoader, ["reg", "add", internet, "/v", "ProxyEnable", "/t", "REG_DWORD", "/d", "1", "/f"],
+                                      environment: environment, timeout: .seconds(60))
+        _ = try? await ToolRunner.run(wineLoader, ["reg", "add", internet, "/v", "ProxyServer", "/t", "REG_SZ", "/d", "127.0.0.1:1", "/f"],
+                                      environment: environment, timeout: .seconds(60))
+        _ = try? await ToolRunner.run(wineServer, ["-k"], environment: environment, timeout: .seconds(30))
+    }
+
+    // MARK: - x87 Acceleration Probe
+
+    private struct RuntimeSettings: Codable {
+        var x87Engine: X87Engine?
+        var x87Fingerprint: String?
+        var x87Reason: String?
+    }
+
+    /// Probes `x87sidecar --probe` once per Rosetta runtime revision + sidecar SHA-256 and caches the result.
+    public func x87Engine() async -> (engine: X87Engine, reason: String) {
+        guard runtime == .rosetta else {
+            return (.none, "FEX emulates x87 directly")
+        }
+        let sidecar = paths.kitFile(.x87sidecar)
+        guard SafeFileInfo(lstatAt: sidecar)?.isRegularFile == true else {
+            return (.none, "x87sidecar not installed")
+        }
+        guard let rosetta = SafeFileInfo(lstatAt: HostPlatform.rosettaRuntimeURL) else {
+            return (.none, "no Rosetta 2 runtime found")
+        }
+        let fingerprint = "\(rosetta.size).\(rosetta.modifiedNanoseconds)|\(KitFile.x87sidecar.sha256)"
+        var settings = (try? Data(contentsOf: paths.runtimeSettingsURL))
+            .flatMap { try? JSONDecoder().decode(RuntimeSettings.self, from: $0) } ?? RuntimeSettings()
+        if settings.x87Fingerprint == fingerprint, let cached = settings.x87Engine {
+            return (cached, settings.x87Reason ?? "cached probe result")
+        }
+        var env = baseEnvironment()
+        env.removeValue(forKey: "WINEPREFIX")
+        guard let probe = try? await ToolRunner.run(sidecar, ["--probe"], environment: env, timeout: .seconds(20)) else {
+            return (.none, "x87sidecar could not be launched")
+        }
+        let engine: X87Engine = probe.succeeded ? .sidecar : .none
+        let lastLine = probe.output.split(separator: "\n").last.map(String.init) ?? ""
+        let reason = probe.succeeded
+            ? "x87sidecar --probe passed"
+            : (probe.timedOut ? "x87sidecar --probe timed out" : "x87sidecar --probe failed (\(lastLine))")
+        if !probe.timedOut {
+            settings.x87Engine = engine
+            settings.x87Fingerprint = fingerprint
+            settings.x87Reason = reason
+            try? FileManager.default.createDirectory(at: paths.root, withIntermediateDirectories: true)
+            try? JSONEncoder().encode(settings).write(to: paths.runtimeSettingsURL, options: .atomic)
+        }
+        return (engine, reason)
+    }
+
+    // MARK: - Client Preparation (Clean Vanilla Default)
+
+    public func prepareClient(_ clientRoot: URL, options: LaunchOptions = LaunchOptions()) throws -> PreparedClient {
+        let root = clientRoot.standardizedFileURL
+        var notes: [String] = []
+
+        // 1. Validate WoW.exe via SHA-256 signature gate (never patches the binary).
+        let wowExeURL = try SafeFS.containedURL(for: "WoW.exe", in: root)
+        guard SafeFileInfo(lstatAt: wowExeURL)?.isRegularFile == true else {
+            throw ClientInspectorError.missingWoWExe
+        }
+        let exeSHA = try SafeFS.sha256(ofFileAt: wowExeURL, checkCancellation: false)
+        let exeSize = SafeFileInfo(lstatAt: wowExeURL)?.size ?? 0
+        let signature = ExeSignatureGate.evaluate(sha256: exeSHA, fileSize: exeSize)
+        switch signature {
+        case .matchedProfile(let profile):
+            notes.append("Verified client binary: \(profile.displayName) (binary patches disabled).")
+        case .unknownBinary:
+            notes.append("Unrecognized WoW.exe SHA-256; running unmodified with all binary patches disabled.")
+        }
+
+        // 2. Apply and verify server profile (realmlist.wtf + WTF/Config.wtf realmList) with backups.
+        if let profile = options.serverProfile {
+            let result = try RealmlistManager.apply(profile, to: root)
+            if result.backedUpOriginalRealmlist || result.backedUpOriginalConfig {
+                notes.append("Backed up original realmlist/Config.wtf into \(LauncherIdentity.clientStateFolderName)/backups/.")
+            }
+            if !result.commentedOutPatchlists.isEmpty {
+                notes.append("Disabled patchlist directive(s): \(result.commentedOutPatchlists.joined(separator: "; ")).")
+            }
+            let audit = try RealmlistManager.audit(in: root, expectedProfile: profile)
+            if audit.hasOctoOverride {
+                throw RuntimeError.blockedOctoConfiguration("realmlist.wtf or WTF/Config.wtf still references octowow.st.")
+            }
+        }
+
+        // 3. Optional WDB cache clear (symlink-safe).
+        let cache: PreparedClient.Cache = options.clearWDBBeforeLaunch ? Self.clearCache(in: root) : .skipped
+        if case .notCleared(let why) = cache {
+            notes.append("WDB cache could not be cleared: \(why)")
+        }
+
+        // 4. Optional VanillaFixes opt-in (clean Turtle WoW 1.18.1-7272 has no VanillaFixes.exe).
+        let vanillaFixesURL = try SafeFS.containedURL(for: "VanillaFixes.exe", in: root)
+        let hasVanillaFixes = SafeFileInfo(lstatAt: vanillaFixesURL)?.isRegularFile == true
+        let viaVanillaFixes = options.useVanillaFixesIfPresent && hasVanillaFixes
+        if options.useVanillaFixesIfPresent && !hasVanillaFixes {
+            notes.append("VanillaFixes.exe is not present; launching clean WoW.exe directly.")
+        }
+
+        // 5. FEX branch: MTLd3D only, never deploy winerosetta.dll or D9VK.
+        if runtime == .fex {
+            if options.renderer == .dxvk {
+                notes.append("Under FEX, graphics use builtin MTLd3D (no MoltenVK/D9VK).")
+            }
+            if options.wineRosettaPolicy == .deployToMods {
+                notes.append("winerosetta.dll is skipped under FEX.")
+            }
+            return PreparedClient(
+                executable: "WoW.exe",
+                renderer: .mtld3d,
+                viaVanillaFixes: viaVanillaFixes,
+                exeSignature: signature,
+                notes: notes,
+                vanillaFixesWillAsk: viaVanillaFixes ? Self.vanillaFixesWillAsk(in: root) : false,
+                cache: cache
+            )
+        }
+
+        // 6. Rosetta 2 optional winerosetta.dll deployment (strictly opt-in).
+        if options.wineRosettaPolicy == .deployToMods {
+            try deployWineRosetta(to: root, notes: &notes)
+        }
+
+        // 7. Rosetta 2 renderer & D9VK policy (default `.none` keeps clean client untouched on MTLd3D).
+        let hasPinnedD9VK = try resolveD9VK(in: root, policy: options.d9vkPolicy, notes: &notes)
+        let resolvedRenderer: Renderer
+        switch options.renderer {
+        case .mtld3d:
+            resolvedRenderer = .mtld3d
+        case .automatic:
+            resolvedRenderer = hasPinnedD9VK ? .dxvk : .mtld3d
+        case .dxvk:
+            if hasPinnedD9VK {
+                resolvedRenderer = .dxvk
+            } else {
+                resolvedRenderer = .mtld3d
+                notes.append("Pinned D9VK d3d9.dll is not in the client folder; using builtin MTLd3D.")
+            }
+        }
+
+        return PreparedClient(
+            executable: "WoW.exe",
+            renderer: resolvedRenderer,
+            viaVanillaFixes: viaVanillaFixes,
+            exeSignature: signature,
+            notes: notes,
+            vanillaFixesWillAsk: viaVanillaFixes ? Self.vanillaFixesWillAsk(in: root) : false,
+            cache: cache
+        )
+    }
+
+    private func resolveD9VK(in clientRoot: URL, policy: D9VKPolicy, notes: inout [String]) throws -> Bool {
+        let target = try SafeFS.containedURL(for: "d3d9.dll", in: clientRoot)
+        let existingIsPinned = SafeFileInfo(lstatAt: target)?.isRegularFile == true
+            && (try? SafeFS.sha256(ofFileAt: target, checkCancellation: false)) == KitFile.d9vk.sha256
+
+        switch policy {
+        case .none:
+            return false
+        case .useExistingIfPinned:
+            return existingIsPinned
+        case .deployFromKit:
+            if existingIsPinned { return true }
+            let kitSource = paths.kitFile(.d9vk)
+            guard SafeFileInfo(lstatAt: kitSource)?.isRegularFile == true,
+                  (try? SafeFS.sha256(ofFileAt: kitSource, checkCancellation: false)) == KitFile.d9vk.sha256
+            else {
+                throw RuntimeError.kitFileMissing(KitFile.d9vk.name)
+            }
+            let backupDir = RealmlistManager.backupsDirectory(in: clientRoot)
+            let backupURL = backupDir.appending(path: "d3d9.dll.original", directoryHint: .notDirectory)
+            let fm = FileManager.default
+            if SafeFileInfo(lstatAt: target)?.isRegularFile == true && !fm.fileExists(atPath: backupURL.path(percentEncoded: false)) {
+                try fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
+                try fm.copyItem(at: target, to: backupURL)
+                notes.append("Backed up existing d3d9.dll to \(LauncherIdentity.clientStateFolderName)/backups/d3d9.dll.original.")
+            }
+            let staged = target.deletingLastPathComponent().appending(path: ".d3d9.dll.\(UUID().uuidString)")
+            try fm.copyItem(at: kitSource, to: staged)
+            guard (try? SafeFS.sha256(ofFileAt: staged, checkCancellation: false)) == KitFile.d9vk.sha256 else {
+                try? fm.removeItem(at: staged)
+                throw RuntimeError.checksumMismatch(KitFile.d9vk.name)
+            }
+            try SafeFS.atomicReplace(from: staged, to: target)
+            notes.append("Deployed SHA-256-verified D9VK 1.10.3 d3d9.dll into client root.")
+            return true
+        }
+    }
+
+    /// Removes Tortoise-deployed `d3d9.dll` and restores any backed-up original.
+    @discardableResult
+    public static func rollbackD9VK(in clientRoot: URL) throws -> Bool {
+        let fm = FileManager.default
+        let target = try SafeFS.containedURL(for: "d3d9.dll", in: clientRoot)
+        let backup = RealmlistManager.backupsDirectory(in: clientRoot)
+            .appending(path: "d3d9.dll.original", directoryHint: .notDirectory)
+        if fm.fileExists(atPath: backup.path(percentEncoded: false)) {
+            let staged = target.deletingLastPathComponent().appending(path: ".d3d9.dll.\(UUID().uuidString)")
+            try fm.copyItem(at: backup, to: staged)
+            try SafeFS.atomicReplace(from: staged, to: target)
+            return true
+        }
+        if SafeFileInfo(lstatAt: target)?.isRegularFile == true,
+           (try? SafeFS.sha256(ofFileAt: target, checkCancellation: false)) == KitFile.d9vk.sha256 {
+            try SafeFS.moveToTrash(at: target)
+            return true
+        }
+        return false
+    }
+
+    private func deployWineRosetta(to clientRoot: URL, notes: inout [String]) throws {
+        let target = try SafeFS.containedURL(for: Self.winerosettaEntry, in: clientRoot)
+        let fm = FileManager.default
+        let alreadyPinned = SafeFileInfo(lstatAt: target)?.isRegularFile == true
+            && (try? SafeFS.sha256(ofFileAt: target, checkCancellation: false)) == KitFile.winerosetta.sha256
+        if !alreadyPinned {
+            let source = paths.kitFile(.winerosetta)
+            guard SafeFileInfo(lstatAt: source)?.isRegularFile == true,
+                  (try? SafeFS.sha256(ofFileAt: source, checkCancellation: false)) == KitFile.winerosetta.sha256
+            else {
+                throw RuntimeError.kitFileMissing(KitFile.winerosetta.name)
+            }
+            try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let staged = target.deletingLastPathComponent().appending(path: ".winerosetta.dll.\(UUID().uuidString)")
+            try fm.copyItem(at: source, to: staged)
+            try SafeFS.atomicReplace(from: staged, to: target)
+            notes.append("Deployed SHA-256-verified mods/winerosetta.dll.")
+        }
+
+        // Back up original dlls.txt once before putting winerosetta first.
+        let dllsURL = try SafeFS.containedURL(for: "dlls.txt", in: clientRoot)
+        let backupDir = RealmlistManager.backupsDirectory(in: clientRoot)
+        let backupURL = backupDir.appending(path: "dlls.txt.original", directoryHint: .notDirectory)
+        if SafeFileInfo(lstatAt: dllsURL)?.isRegularFile == true && !fm.fileExists(atPath: backupURL.path(percentEncoded: false)) {
+            try fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
+            try fm.copyItem(at: dllsURL, to: backupURL)
+        }
+        var dlls = DllsTxt.load(from: clientRoot)
+        let before = dlls
+        let targetKey = DllsTxt.key(for: Self.winerosettaEntry)
+        dlls.lines.removeAll { DllsTxt.key(for: $0) == targetKey }
+        dlls.lines.insert(Self.winerosettaEntry, at: 0)
+        if dlls != before {
+            try dlls.save(to: clientRoot)
+            notes.append("Prepended mods/winerosetta.dll to dlls.txt (original backed up).")
+        }
+    }
+
+    public static func clearCache(in clientRoot: URL) -> PreparedClient.Cache {
+        do {
+            let wdb = try SafeFS.containedURL(for: "WDB", in: clientRoot)
+            guard let info = SafeFileInfo(lstatAt: wdb) else { return .absent }
+            guard info.isDirectory else { return .notCleared("WDB is not a regular directory") }
+            try FileManager.default.removeItem(at: wdb)
+            return .cleared
+        } catch {
+            return .notCleared(error.localizedDescription)
+        }
+    }
+
+    public static func vanillaFixesWillAsk(in clientRoot: URL) -> Bool {
+        guard let listURL = try? SafeFS.containedURL(for: "dlls.txt", in: clientRoot),
+              let list = SafeFileInfo(lstatAt: listURL),
+              list.isRegularFile,
+              !DllsTxt.load(from: clientRoot).activeEntries.isEmpty
+        else { return false }
+        guard let cacheURL = try? SafeFS.containedURL(for: "dlls.txt.cache", in: clientRoot),
+              let cache = SafeFileInfo(lstatAt: cacheURL)
+        else { return true }
+        return list.modifiedNanoseconds > cache.modifiedNanoseconds
+    }
+
+    // MARK: - Launch Plan
+
+    public func plan(
+        for clientRoot: URL,
+        client: PreparedClient,
+        x87: X87Engine,
+        metalHUD: Bool = false,
+        display: DisplayOptions = DisplayOptions(),
+        onBattery: Bool = false
+    ) -> LaunchPlan {
+        var environment = baseEnvironment()
+        let frameRateLimit = display.frameRateLimit(onBattery: onBattery)
+        switch client.renderer {
+        case .dxvk, .automatic:
+            environment["WINEDLLOVERRIDES"] = "d3d9=n,b"
+            environment["VK_DRIVER_FILES"] = wineDirectory
+                .appending(path: "lib/vulkan/icd.d/MoltenVK_icd.json", directoryHint: .notDirectory)
+                .path(percentEncoded: false)
+            environment["DXVK_ASYNC"] = "1"
+            if frameRateLimit > 0 { environment["DXVK_FRAME_RATE"] = "\(frameRateLimit)" }
+        case .mtld3d:
+            environment["WINEDLLOVERRIDES"] = "d3d9=b"
+            environment["MTLD3D_CONFIG"] = "color.space=\(display.colors.mtld3dColorSpace)"
+                + (frameRateLimit > 0 ? ";present.maxFps=\(frameRateLimit)" : "")
+        }
+        environment["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"] = "1"
+        environment["WINE_LARGE_ADDRESS_AWARE"] = "1"
+        environment["MTL_HUD_ENABLED"] = metalHUD ? "1" : "0"
+        if metalHUD {
+            environment["MTL_HUD_ALIGNMENT"] = display.hudPosition.rawValue
+        }
+        if runtime == .rosetta && x87 == .sidecar {
+            environment["X87_SIDECAR_PATH"] = paths.kitFile(.x87sidecar).path(percentEncoded: false)
+        }
+        environment["WOWSILICON_SPATIAL_AUDIO_MODE"] = "fixed"
+        environment["WOWSILICON_NORMALIZE_AUDIO"] = "1"
+        environment["WOWSILICON_SPATIAL_AUDIO_CONTROL"] = paths.wineHomeDirectory
+            .appending(path: "spatial-audio-mode").path(percentEncoded: false)
+        environment["WOWSILICON_NORMALIZE_AUDIO_CONTROL"] = paths.wineHomeDirectory
+            .appending(path: "normalize-audio").path(percentEncoded: false)
+        if runtime == .fex {
+            environment["FEX_HOSTFEATURES"] = "disableafp"
+        }
+
+        let arguments = client.viaVanillaFixes ? ["VanillaFixes.exe", client.executable] : [client.executable]
+        return LaunchPlan(
+            executable: wineLoader,
+            arguments: arguments,
+            environment: environment,
+            workingDirectory: clientRoot.standardizedFileURL
+        )
+    }
+
+    // MARK: - Process Management & Logs
+
+    public struct StartedGame: Sendable {
+        public let viaVanillaFixes: Bool
+        public let launcherExit: Task<Int32, Never>
+
+        public static let cancelledStatus: Int32 = 2
+        public static let errorStatus: Int32 = 1
+    }
+
+    public func keepEarlierLogs() {
+        let fm = FileManager.default
+        let logs = [logURL] + earlierLogURLs
+        try? fm.removeItem(at: logs[logs.count - 1])
+        for index in stride(from: logs.count - 2, through: 0, by: -1)
+            where fm.fileExists(atPath: logs[index].path(percentEncoded: false)) {
+            try? fm.moveItem(at: logs[index], to: logs[index + 1])
+        }
+    }
+
+    public func start(_ plan: LaunchPlan, header: [String]) async throws -> StartedGame {
+        _ = try? await ToolRunner.run(wineServer, ["-k"], environment: plan.environment, timeout: .seconds(30))
+        try FileManager.default.createDirectory(at: paths.logsDirectory, withIntermediateDirectories: true)
+        keepEarlierLogs()
+        let headerData = Data((header.joined(separator: "\n") + "\n").utf8)
+        try headerData.write(to: logURL, options: .atomic)
+        let log = try FileHandle(forWritingTo: logURL)
+        try log.seekToEnd()
+
+        let process = Process()
+        process.executableURL = plan.executable
+        process.arguments = plan.arguments
+        process.environment = plan.environment
+        process.currentDirectoryURL = plan.workingDirectory
+        process.standardOutput = log
+        process.standardError = log
+        process.standardInput = FileHandle.nullDevice
+
+        let (exited, signal) = AsyncStream<Int32>.makeStream()
+        process.terminationHandler = { finished in
+            try? log.close()
+            signal.yield(finished.terminationStatus)
+            signal.finish()
+        }
+        try process.run()
+        let launcherExit = Task {
+            var status: Int32 = -1
+            for await code in exited { status = code }
+            return status
+        }
+        return StartedGame(viaVanillaFixes: plan.arguments.first == "VanillaFixes.exe", launcherExit: launcherExit)
+    }
+
+    public func stopGame() async {
+        _ = try? await ToolRunner.run(wineServer, ["-k"], environment: baseEnvironment(), timeout: .seconds(30))
+    }
+
+    public static func runtimesRunning(paths: LauncherPaths = LauncherPaths()) async -> Set<WineRuntime> {
+        guard let ps = try? await ToolRunner.run(URL(filePath: "/bin/ps"), ["-wwaxo", "command="], timeout: .seconds(10)) else {
+            return []
+        }
+        return runtimesRunning(in: ps.output, paths: paths)
+    }
+
+    public static func runtimesRunning(in psOutput: String, paths: LauncherPaths) -> Set<WineRuntime> {
+        let lines = psOutput.lowercased().split(separator: "\n")
+        return Set(WineRuntime.allCases.filter { runtime in
+            let folder = paths.wineDirectory(for: runtime).path(percentEncoded: false).lowercased()
+            return lines.contains { $0.contains(folder) }
+        })
+    }
+
+    public func logTail(lines count: Int = 12) -> String {
+        let text = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").filter { !Self.isNoise($0) }.suffix(count).joined(separator: "\n")
+    }
+
+    public static func isNoise(_ line: Substring) -> Bool {
+        line.contains("NSEventModifierFlagFunction specified to -setKeyEquivalentModifierMask")
+            || (line.contains("[libMTLHud] Metric") && line.contains("already exist"))
+    }
+
+    public func crashReport(in clientRoot: URL, since start: Date, macReports: URL = MacCrashReport.folder) -> String? {
+        let log = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
+        if let line = log.split(separator: "\n").last(where: { $0.contains("wine: Unhandled") }) {
+            return String(line)
+        }
+        if let errorsURL = try? SafeFS.containedURL(for: "Errors", in: clientRoot),
+           SafeFileInfo(lstatAt: errorsURL)?.isDirectory == true {
+            let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
+            let files = (try? FileManager.default.contentsOfDirectory(at: errorsURL, includingPropertiesForKeys: Array(keys))) ?? []
+            let newest = files.compactMap { url -> (URL, Date)? in
+                guard url.pathExtension.lowercased() == "txt",
+                      let values = try? url.resourceValues(forKeys: keys),
+                      values.isRegularFile == true,
+                      Int64(values.fileSize ?? Int.max) <= Self.maxCrashLogBytes,
+                      let date = values.contentModificationDate, date >= start
+                else { return nil }
+                return (url, date)
+            }.max { $0.1 < $1.1 }
+            if let newest, let data = try? Data(contentsOf: newest.0) {
+                return "WoW crash report (Errors/\(newest.0.lastPathComponent)):\n"
+                    + Self.crashSummary(String(decoding: data, as: UTF8.self))
+            }
+        }
+        return MacCrashReport.newest(in: macReports, since: start, runtime: paths.runtimeDirectory)?.summary
+    }
+
+    public static func crashSummary(_ report: String) -> String {
+        let lines = report.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard let start = lines.firstIndex(where: { $0.hasPrefix("ERROR #") }) else {
+            return lines.filter { !$0.isEmpty && !$0.hasPrefix("User:") && !$0.hasPrefix("Computer:") }
+                .prefix(8).joined(separator: "\n")
+        }
+        var summary: [String] = []
+        for line in lines[start...] {
+            if line.hasPrefix("WoWBuild") || line.hasPrefix("---") || line.hasPrefix("===") || summary.count == 5 {
+                break
+            }
+            guard !line.isEmpty, !line.hasPrefix("Program:") else { continue }
+            summary.append(line.replacingOccurrences(of: "\t", with: " "))
+        }
+        return summary.joined(separator: "\n")
+    }
+}

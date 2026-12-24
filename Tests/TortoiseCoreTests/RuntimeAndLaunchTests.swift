@@ -1,0 +1,242 @@
+import Foundation
+import Testing
+@testable import TortoiseCore
+
+@Suite("Phase 3 — Runtime, Display & Clean Vanilla Launch")
+struct RuntimeAndLaunchTests {
+
+    @Test("All pinned downloads are HTTPS-only, non-OctoWoW, and have 64-hex SHA-256")
+    func pinnedDownloadsSafeAndClean() {
+        let all: [PinnedDownload] = [.wineRuntime, .fexRuntime, .payloadDMG]
+        for pin in all {
+            #expect(OctoIsolation.isAllowedHTTPSDownload(pin.url))
+            #expect(!OctoIsolation.isBlockedGameURL(pin.url))
+            #expect(pin.mirrors.isEmpty)
+            #expect(pin.sha256.count == 64)
+            #expect(pin.sha256.allSatisfy { $0.isHexDigit })
+            #expect(pin.size > 0)
+        }
+        // LGPL guardrail: FEX arm64 runtime must NEVER carry mirrors without full corresponding source.
+        #expect(PinnedDownload.fexRuntime.mirrors.isEmpty)
+        for kit in KitFile.all {
+            #expect(kit.sha256.count == 64)
+            #expect(kit.sha256.allSatisfy { $0.isHexDigit })
+        }
+    }
+
+    @Test("Rosetta 2 and FEX use separate Wine directories and prefixes")
+    func separateRuntimeAndPrefixDirectories() throws {
+        let root = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = LauncherPaths(root: root)
+        #expect(paths.wineDirectory(for: .rosetta) != paths.wineDirectory(for: .fex))
+        #expect(paths.prefixDirectory(for: .rosetta) != paths.prefixDirectory(for: .fex))
+        #expect(paths.wineDirectory(for: .rosetta).lastPathComponent == "wine-r17")
+        #expect(paths.wineDirectory(for: .fex).lastPathComponent == "wine-fex-r18")
+    }
+
+    @Test("validateHost enforces Apple Silicon and macOS 26.5+ for FEX")
+    func validateHostCapabilities() {
+        let intel = HostPlatform.CapabilityReport(isAppleSilicon: false, macOSVersion: "15.4.0", rosettaInstalled: false, fexSupported: false)
+        #expect(throws: RuntimeError.notAppleSilicon) {
+            try RuntimeInstaller.validateHost(for: .rosetta, capabilities: intel)
+        }
+        let noRosetta = HostPlatform.CapabilityReport(isAppleSilicon: true, macOSVersion: "15.4.0", rosettaInstalled: false, fexSupported: false)
+        #expect(throws: RuntimeError.rosettaMissing) {
+            try RuntimeInstaller.validateHost(for: .rosetta, capabilities: noRosetta)
+        }
+        #expect(throws: RuntimeError.fexUnsupported("15.4.0")) {
+            try RuntimeInstaller.validateHost(for: .fex, capabilities: noRosetta)
+        }
+        let modern = HostPlatform.CapabilityReport(isAppleSilicon: true, macOSVersion: "26.5.0", rosettaInstalled: false, fexSupported: true)
+        #expect(throws: Never.self) {
+            try RuntimeInstaller.validateHost(for: .fex, capabilities: modern)
+        }
+    }
+
+    @Test("DisplayOptions defaults, Retina plan, window modes, battery FPS limit, and Codable compat")
+    func displayOptionsBehavior() throws {
+        let retina = DisplayInfo(pixelWidth: 2560, pixelHeight: 1664, pointWidth: 1280, pointHeight: 832)
+        let std = DisplayInfo(pixelWidth: 1920, pixelHeight: 1080, pointWidth: 1920, pointHeight: 1080)
+        var opts = DisplayOptions()
+        #expect(opts.usesRetina(on: retina))
+        #expect(!opts.usesRetina(on: std))
+        #expect(opts.matchedResolution(for: retina) == "2560x1664")
+        #expect(opts.matchedResolution(for: std) == "1920x1080")
+
+        opts.windowMode = .windowed
+        let plan = opts.plan(for: retina)
+        #expect(plan.retina == true)
+        #expect(plan.config.contains { $0.name == "gxResolution" && $0.value == "2560x1664" })
+        #expect(plan.config.contains { $0.name == "gxWindow" && $0.value == "1" })
+        #expect(plan.config.contains { $0.name == "gxMaximize" && $0.value == "0" })
+
+        opts.frameRateLimit = 60
+        opts.limitOnBatteryOnly = true
+        #expect(opts.frameRateLimit(onBattery: false) == 0)
+        #expect(opts.frameRateLimit(onBattery: true) == 60)
+
+        #expect(DisplayOptions.Colors.accurate.mtld3dColorSpace == "accurate")
+        #expect(DisplayOptions.Colors.vivid.mtld3dColorSpace == "passthrough")
+        #expect(DisplayOptions.HUDPosition.topCenter.rawValue == "topcenter")
+
+        let legacyJSON = Data(#"{"windowMode":"game","resolution":"matchDisplay","retina":"automatic"}"#.utf8)
+        let decoded = try JSONDecoder().decode(DisplayOptions.self, from: legacyJSON)
+        #expect(decoded.colors == .vivid)
+        #expect(decoded.hudPosition == .topCenter)
+        #expect(decoded.frameRateLimit == 0)
+        #expect(decoded.limitOnBatteryOnly == false)
+    }
+
+    @Test("Clean vanilla preparation launches WoW.exe untouched without Octo artifacts")
+    func cleanVanillaPrepareClient() throws {
+        let client = try TestSupport.makeTempDirectory()
+        let home = try TestSupport.makeTempDirectory()
+        defer {
+            try? FileManager.default.removeItem(at: client)
+            try? FileManager.default.removeItem(at: home)
+        }
+        try TestSupport.makeSyntheticClient(in: client)
+        _ = try TestSupport.writeFile("dlls.txt", content: Data("twdiscord.dll".utf8), in: client)
+        _ = try TestSupport.writeFile("WDB/itemcache.wdb", content: Data("stale".utf8), in: client)
+
+        let launcher = GameLauncher(paths: LauncherPaths(root: home), runtime: .rosetta)
+        let prepared = try launcher.prepareClient(client, options: LaunchOptions())
+
+        #expect(prepared.executable == "WoW.exe")
+        #expect(prepared.renderer == .mtld3d)
+        #expect(!prepared.viaVanillaFixes)
+        #expect(prepared.cache == .cleared)
+        #expect(!FileManager.default.fileExists(atPath: client.appending(path: "WoW_Octo.exe").path(percentEncoded: false)))
+        #expect(!FileManager.default.fileExists(atPath: client.appending(path: "d3d9.dll").path(percentEncoded: false)))
+        #expect(!FileManager.default.fileExists(atPath: client.appending(path: "mods/winerosetta.dll").path(percentEncoded: false)))
+        #expect(DllsTxt.load(from: client).activeEntries == ["twdiscord.dll"])
+    }
+
+    @Test("prepareClient applies ServerProfile with realmlist + Config.wtf backups before launch")
+    func prepareClientProtectsRealmlist() throws {
+        let client = try TestSupport.makeTempDirectory()
+        let home = try TestSupport.makeTempDirectory()
+        defer {
+            try? FileManager.default.removeItem(at: client)
+            try? FileManager.default.removeItem(at: home)
+        }
+        try TestSupport.makeSyntheticClient(in: client, realmlist: "set realmlist example.invalid\r\nset patchlist patch.example.invalid\r\n")
+        let profile = ServerProfile(name: "Local Test", host: "192.0.2.10", authPort: 3724, clientDirectory: client)
+        let launcher = GameLauncher(paths: LauncherPaths(root: home), runtime: .rosetta)
+        let prepared = try launcher.prepareClient(client, options: LaunchOptions(serverProfile: profile))
+
+        #expect(prepared.executable == "WoW.exe")
+        let audit = try RealmlistManager.audit(in: client, expectedProfile: profile)
+        #expect(audit.matchesProfile == true)
+        #expect(!audit.hasOctoOverride)
+        #expect(FileManager.default.fileExists(atPath: RealmlistManager.originalRealmlistBackupURL(in: client).path(percentEncoded: false)))
+        #expect(FileManager.default.fileExists(atPath: RealmlistManager.originalConfigBackupURL(in: client).path(percentEncoded: false)))
+    }
+
+    @Test("FEX forces MTLd3D and strips DYLD_FALLBACK_LIBRARY_PATH / X87_SIDECAR_PATH")
+    func launchPlanEnvRosettaVsFEX() throws {
+        let client = try TestSupport.makeTempDirectory()
+        let home = try TestSupport.makeTempDirectory()
+        defer {
+            try? FileManager.default.removeItem(at: client)
+            try? FileManager.default.removeItem(at: home)
+        }
+        let paths = LauncherPaths(root: home)
+        let display = DisplayOptions(colors: .accurate, hudPosition: .bottomLeft, frameRateLimit: 60)
+
+        let rosetta = GameLauncher(paths: paths, runtime: .rosetta)
+        let cleanBase = rosetta.baseEnvironment(from: ["DXVK_ASYNC": "99", "MTLD3D_CONFIG": "bad", "FEX_HOSTFEATURES": "bad", "PATH": "/usr/bin"])
+        #expect(cleanBase["DXVK_ASYNC"] == nil)
+        #expect(cleanBase["MTLD3D_CONFIG"] == nil)
+        #expect(cleanBase["FEX_HOSTFEATURES"] == nil)
+        #expect(cleanBase["DYLD_FALLBACK_LIBRARY_PATH"] != nil)
+
+        let mtlPlan = rosetta.plan(for: client, client: PreparedClient(renderer: .mtld3d), x87: .sidecar, metalHUD: true, display: display)
+        #expect(mtlPlan.environment["WINEDLLOVERRIDES"] == "d3d9=b")
+        #expect(mtlPlan.environment["MTLD3D_CONFIG"] == "color.space=accurate;present.maxFps=60")
+        #expect(mtlPlan.environment["MTL_HUD_ENABLED"] == "1")
+        #expect(mtlPlan.environment["MTL_HUD_ALIGNMENT"] == "bottomleft")
+        #expect(mtlPlan.environment["X87_SIDECAR_PATH"] != nil)
+        #expect(mtlPlan.arguments == ["WoW.exe"])
+
+        let dxvkPlan = rosetta.plan(for: client, client: PreparedClient(renderer: .dxvk), x87: .none, metalHUD: false, display: display)
+        #expect(dxvkPlan.environment["WINEDLLOVERRIDES"] == "d3d9=n,b")
+        #expect(dxvkPlan.environment["DXVK_ASYNC"] == "1")
+        #expect(dxvkPlan.environment["DXVK_FRAME_RATE"] == "60")
+        #expect(dxvkPlan.environment["VK_DRIVER_FILES"]?.hasSuffix("MoltenVK_icd.json") == true)
+        #expect(dxvkPlan.environment["X87_SIDECAR_PATH"] == nil)
+
+        let fex = GameLauncher(paths: paths, runtime: .fex)
+        let fexBase = fex.baseEnvironment(from: ["PATH": "/usr/bin"])
+        #expect(fexBase["DYLD_FALLBACK_LIBRARY_PATH"] == nil)
+        let fexPlan = fex.plan(for: client, client: PreparedClient(renderer: .mtld3d), x87: .sidecar, metalHUD: false, display: display)
+        #expect(fexPlan.environment["FEX_HOSTFEATURES"] == "disableafp")
+        #expect(fexPlan.environment["X87_SIDECAR_PATH"] == nil)
+    }
+
+    @Test("VanillaFixes is strictly opt-in even when present")
+    func vanillaFixesOptIn() throws {
+        let client = try TestSupport.makeTempDirectory()
+        let home = try TestSupport.makeTempDirectory()
+        defer {
+            try? FileManager.default.removeItem(at: client)
+            try? FileManager.default.removeItem(at: home)
+        }
+        try TestSupport.makeSyntheticClient(in: client)
+        _ = try TestSupport.writeFile("VanillaFixes.exe", content: Data("vf".utf8), in: client)
+        _ = try TestSupport.writeFile("dlls.txt", content: Data("twdiscord.dll\r\n".utf8), in: client)
+
+        let launcher = GameLauncher(paths: LauncherPaths(root: home), runtime: .rosetta)
+        let defaultPrep = try launcher.prepareClient(client, options: LaunchOptions(useVanillaFixesIfPresent: false))
+        #expect(!defaultPrep.viaVanillaFixes)
+        #expect(launcher.plan(for: client, client: defaultPrep, x87: .none).arguments == ["WoW.exe"])
+
+        let optedIn = try launcher.prepareClient(client, options: LaunchOptions(useVanillaFixesIfPresent: true))
+        #expect(optedIn.viaVanillaFixes)
+        #expect(optedIn.vanillaFixesWillAsk)
+        #expect(launcher.plan(for: client, client: optedIn, x87: .none).arguments == ["VanillaFixes.exe", "WoW.exe"])
+    }
+
+    @Test("runtimesRunning, crashSummary, and MacCrashReport parsing")
+    func diagnosticsAndCrashParsing() throws {
+        let paths = LauncherPaths(root: URL(filePath: "/tmp/tortoise-test-home"))
+        let ps = """
+        /tmp/tortoise-test-home/Runtime/wine-r17/bin/wineserver
+        /usr/bin/login
+        """
+        #expect(GameLauncher.runtimesRunning(in: ps, paths: paths) == [.rosetta])
+
+        let err = """
+        Program: C:\\WoW\\WoW.exe
+        ERROR #132 (0x85100084) Fatal Exception
+        Exception: 0xC0000005 (ACCESS_VIOLATION)
+        WoWBuild: 5875
+        """
+        let summary = GameLauncher.crashSummary(err)
+        #expect(summary.contains("ERROR #132"))
+        #expect(!summary.contains("Program:"))
+        #expect(!summary.contains("WoWBuild"))
+
+        let ips = """
+        {"bug_type":"309","is_simulated":false}
+        {"procPath":"/tmp/tortoise-test-home/Runtime/wine-r17/bin/wine","procName":"wine","exception":{"type":"EXC_BAD_ACCESS","signal":"SIGSEGV"},"faultingThread":0,"threads":[{"name":"main","frames":[{"imageIndex":0}]}],"usedImages":[{"name":"mtld3d.so"}]}
+        """
+        let parsed = MacCrashReport.parse(Data(ips.utf8), file: "wine.ips", runtime: paths.runtimeDirectory)
+        #expect(parsed?.process == "wine")
+        #expect(parsed?.image == "mtld3d.so")
+        #expect(parsed?.exception == "EXC_BAD_ACCESS (SIGSEGV)")
+    }
+
+    @Test("RuntimeInstaller reports downloadSize accurately when missing")
+    func runtimeInstallerDownloadSize() throws {
+        let home = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let installer = RuntimeInstaller(paths: LauncherPaths(root: home))
+        #expect(!installer.wineInstalled)
+        #expect(!installer.fexInstalled)
+        #expect(installer.downloadSize(runtime: .rosetta, includeKit: false) == PinnedDownload.wineRuntime.size)
+        #expect(installer.downloadSize(runtime: .rosetta, includeKit: true) == PinnedDownload.wineRuntime.size + PinnedDownload.payloadDMG.size)
+        #expect(installer.downloadSize(runtime: .fex) == PinnedDownload.fexRuntime.size)
+    }
+}

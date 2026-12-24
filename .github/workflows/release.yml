@@ -1,0 +1,51 @@
+name: Build & Release (macOS Apple Silicon)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-dmg:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Swift toolchain
+        run: swift --version
+
+      - name: Run offline test suite
+        run: swift test
+
+      - name: Build Tortoise.app and package DMG + ZIP
+        run: |
+          chmod +x scripts/*.sh
+          scripts/package-release.sh --dmg
+
+      - name: Upload DMG & ZIP artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tortoise-macOS-arm64
+          path: |
+            dist/*.dmg
+            dist/*.dmg.sha256
+            dist/*.zip
+            dist/*.zip.sha256
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.dmg
+            dist/*.dmg.sha256
+            dist/*.zip
+            dist/*.zip.sha256
+          generate_release_notes: true

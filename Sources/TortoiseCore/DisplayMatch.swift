@@ -1,0 +1,219 @@
+import Foundation
+
+#if os(macOS)
+import IOKit.ps
+#endif
+
+/// Power source detection for battery-only FPS limits.
+public enum PowerSource {
+    /// Whether the Mac currently runs on battery power.
+    public static var isOnBattery: Bool {
+        #if os(macOS)
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let type = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue()
+        else { return false }
+        return (type as String) == kIOPMBatteryPowerKey
+        #else
+        return false
+        #endif
+    }
+
+    /// Whether the Mac has an internal battery (e.g., MacBook Air M4 = true, Mac mini = false).
+    public static var hasBattery: Bool {
+        #if os(macOS)
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]
+        else { return false }
+        return sources.contains { source in
+            let description = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any]
+            return description?[kIOPSTypeKey] as? String == kIOPSInternalBatteryType
+        }
+        #else
+        return false
+        #endif
+    }
+}
+
+/// Dimensions of the display the game opens on.
+public struct DisplayInfo: Sendable, Equatable {
+    public let pixelWidth: Int
+    public let pixelHeight: Int
+    public let pointWidth: Int
+    public let pointHeight: Int
+
+    public init(pixelWidth: Int, pixelHeight: Int, pointWidth: Int, pointHeight: Int) {
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
+        self.pointWidth = pointWidth
+        self.pointHeight = pointHeight
+    }
+
+    public var isRetina: Bool { pixelWidth > pointWidth }
+
+    /// Native pixel resolution on Retina displays, logical points otherwise.
+    public var gameResolution: String {
+        isRetina ? "\(pixelWidth)x\(pixelHeight)" : "\(pointWidth)x\(pointHeight)"
+    }
+}
+
+/// Display, renderer color, FPS limit, and Metal HUD options applied before launch.
+/// Derived from `upstream/octomac/Sources/OctoCore/DisplayMatch.swift` (reusing `TortoiseCore.ConfigWtf`).
+public struct DisplayOptions: Sendable, Equatable, Codable {
+    public enum WindowMode: String, Sendable, Codable, CaseIterable {
+        case fullscreen, windowed, maximized
+        /// Leave `gxWindow` / `gxMaximize` untouched in `WTF/Config.wtf`.
+        case game
+    }
+
+    public enum Resolution: String, Sendable, Codable, CaseIterable {
+        /// Match the display's native pixels (Retina on) or logical points (Retina off).
+        case matchDisplay
+        /// Leave `gxResolution` untouched in `WTF/Config.wtf`.
+        case game
+    }
+
+    public enum Retina: String, Sendable, Codable, CaseIterable {
+        case automatic, on, off
+    }
+
+    /// How MTLd3D converts game sRGB output for the display.
+    public enum Colors: String, Sendable, Codable, CaseIterable {
+        case accurate
+        case vivid
+
+        public var mtld3dColorSpace: String { self == .accurate ? "accurate" : "passthrough" }
+    }
+
+    /// Apple's `MTL_HUD_ALIGNMENT` placement (default top-center avoids WoW's minimap).
+    public enum HUDPosition: String, Sendable, Codable, CaseIterable {
+        case topLeft = "topleft", topCenter = "topcenter", topRight = "topright"
+        case centerLeft = "centerleft", center = "centered", centerRight = "centerright"
+        case bottomLeft = "bottomleft", bottomCenter = "bottomcenter", bottomRight = "bottomright"
+    }
+
+    public var windowMode: WindowMode
+    public var resolution: Resolution
+    public var retina: Retina
+    public var colors: Colors
+    public var hudPosition: HUDPosition
+    /// Frame-rate cap (0 = uncapped).
+    public var frameRateLimit: Int
+    /// Apply `frameRateLimit` only when starting on battery power.
+    public var limitOnBatteryOnly: Bool
+
+    public init(
+        windowMode: WindowMode = .game,
+        resolution: Resolution = .matchDisplay,
+        retina: Retina = .automatic,
+        colors: Colors = .vivid,
+        hudPosition: HUDPosition = .topCenter,
+        frameRateLimit: Int = 0,
+        limitOnBatteryOnly: Bool = false
+    ) {
+        self.windowMode = windowMode
+        self.resolution = resolution
+        self.retina = retina
+        self.colors = colors
+        self.hudPosition = hudPosition
+        self.frameRateLimit = max(0, frameRateLimit)
+        self.limitOnBatteryOnly = limitOnBatteryOnly
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        windowMode = try container.decodeIfPresent(WindowMode.self, forKey: .windowMode) ?? .game
+        resolution = try container.decodeIfPresent(Resolution.self, forKey: .resolution) ?? .matchDisplay
+        retina = try container.decodeIfPresent(Retina.self, forKey: .retina) ?? .automatic
+        colors = try container.decodeIfPresent(Colors.self, forKey: .colors) ?? .vivid
+        hudPosition = try container.decodeIfPresent(HUDPosition.self, forKey: .hudPosition) ?? .topCenter
+        frameRateLimit = max(0, try container.decodeIfPresent(Int.self, forKey: .frameRateLimit) ?? 0)
+        limitOnBatteryOnly = try container.decodeIfPresent(Bool.self, forKey: .limitOnBatteryOnly) ?? false
+    }
+
+    public func frameRateLimit(onBattery: Bool) -> Int {
+        limitOnBatteryOnly && !onBattery ? 0 : frameRateLimit
+    }
+
+    public func usesRetina(on display: DisplayInfo) -> Bool {
+        plan(for: display).retina
+    }
+
+    public func matchedResolution(for display: DisplayInfo) -> String {
+        usesRetina(on: display)
+            ? "\(display.pixelWidth)x\(display.pixelHeight)"
+            : "\(display.pointWidth)x\(display.pointHeight)"
+    }
+
+    public func plan(for display: DisplayInfo) -> (retina: Bool, config: [(name: String, value: String)]) {
+        let effectiveRetina: Bool = switch retina {
+        case .automatic: display.isRetina
+        case .on: true
+        case .off: false
+        }
+        var config: [(String, String)] = []
+        if resolution == .matchDisplay {
+            config.append(("gxResolution", effectiveRetina ? "\(display.pixelWidth)x\(display.pixelHeight)" : "\(display.pointWidth)x\(display.pointHeight)"))
+        }
+        switch windowMode {
+        case .fullscreen: config += [("gxWindow", "0"), ("gxMaximize", "0")]
+        case .windowed: config += [("gxWindow", "1"), ("gxMaximize", "0")]
+        case .maximized: config += [("gxWindow", "1"), ("gxMaximize", "1")]
+        case .game: break
+        }
+        return (effectiveRetina, config)
+    }
+}
+
+public extension GameLauncher {
+    /// Applies Wine's Mac Driver Retina mode and `WTF/Config.wtf` display keys (backing up the
+    /// original `Config.wtf` first via `RealmlistManager.ensureOriginalBackups`).
+    func matchDisplay(
+        _ display: DisplayInfo,
+        options: DisplayOptions = DisplayOptions(),
+        for clientRoot: URL
+    ) async throws -> String? {
+        let plan = options.plan(for: display)
+        var changes: [String] = []
+        if retinaModeInPrefix() != plan.retina {
+            let value = plan.retina ? "y" : "n"
+            _ = try await ToolRunner.run(
+                wineLoader,
+                ["reg", "add", #"HKCU\Software\Wine\Mac Driver"#, "/v", "RetinaMode", "/t", "REG_SZ", "/d", value, "/f"],
+                environment: baseEnvironment(),
+                timeout: .seconds(60)
+            )
+            changes.append("Retina mode \(plan.retina ? "on" : "off")")
+        }
+        if !plan.config.isEmpty {
+            _ = try RealmlistManager.ensureOriginalBackups(in: clientRoot)
+        }
+        for (name, value) in plan.config {
+            guard try ConfigWtf.set(name, to: value, in: clientRoot) else { continue }
+            switch name {
+            case "gxResolution": changes.append("resolution \(value)")
+            case "gxWindow": changes.append(value == "1" ? "windowed" : "fullscreen")
+            case "gxMaximize" where value == "1": changes.append("maximized")
+            default: break
+            }
+        }
+        return changes.isEmpty ? nil : "Display settings applied: \(changes.joined(separator: ", "))."
+    }
+
+    /// Reads `RetinaMode` directly from the Wine prefix's `user.reg` without starting Wine.
+    func retinaModeInPrefix() -> Bool {
+        let registry = prefixDirectory.appending(path: "user.reg", directoryHint: .notDirectory)
+        guard SafeFileInfo(lstatAt: registry)?.isRegularFile == true,
+              let text = try? String(contentsOf: registry, encoding: .utf8)
+        else { return false }
+        var inMacDriver = false
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let trimmed = line.hasSuffix("\r") ? line.dropLast() : line
+            if trimmed.hasPrefix("[") {
+                inMacDriver = trimmed.lowercased().hasPrefix(#"[software\\wine\\mac driver]"#)
+            } else if inMacDriver, trimmed.lowercased().hasPrefix(#""retinamode"="#) {
+                return trimmed.lowercased().contains(#"="y""#)
+            }
+        }
+        return false
+    }
+}

@@ -1,0 +1,375 @@
+import CryptoKit
+import Foundation
+import Testing
+@testable import TortoiseCore
+
+@Suite("Addons, GitCheckout, FavoriteAddons, and AddonRepositoryStore")
+struct AddonsAndReposTests {
+    // MARK: - .git symlink rejection & GitCheckout
+
+    @Test("GitCheckout rejects symlinked .git directory and symlinked metadata files")
+    func gitSymlinkRejection() throws {
+        let root = try TestSupport.makeTempDirectory()
+        let outside = try TestSupport.makeTempDirectory()
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: outside)
+        }
+        let fm = FileManager.default
+        let validCommit = String(repeating: "a", count: 40)
+
+        // 1. .git itself is a symlink -> rejected
+        let addon1 = root.appending(path: "Addon1")
+        try fm.createDirectory(at: addon1, withIntermediateDirectories: true)
+        let outsideGit = outside.appending(path: "real-git")
+        try fm.createDirectory(at: outsideGit, withIntermediateDirectories: true)
+        _ = try TestSupport.writeFile("config", content: Data("[remote \"origin\"]\n\turl = https://github.com/example/addon.git\n".utf8), in: outsideGit)
+        _ = try TestSupport.writeFile("HEAD", content: Data("\(validCommit)\n".utf8), in: outsideGit)
+        try fm.createSymbolicLink(at: addon1.appending(path: ".git"), withDestinationURL: outsideGit)
+        #expect(GitCheckout(at: addon1) == nil)
+
+        // 2. .git/config is a symlink -> rejected
+        let addon2 = root.appending(path: "Addon2")
+        let secretConfig = try TestSupport.writeFile("config", content: Data("[remote \"origin\"]\n\turl = https://github.com/example/addon.git\n".utf8), in: outside)
+        try fm.createDirectory(at: addon2.appending(path: ".git"), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: addon2.appending(path: ".git/config"), withDestinationURL: secretConfig)
+        _ = try TestSupport.writeFile(".git/HEAD", content: Data("\(validCommit)\n".utf8), in: addon2)
+        #expect(GitCheckout(at: addon2) == nil)
+
+        // 3. .git/HEAD is a symlink -> commit/branch not read from symlink
+        let addon3 = root.appending(path: "Addon3")
+        _ = try TestSupport.writeFile(".git/config", content: Data("[remote \"origin\"]\n\turl = https://github.com/example/addon.git\n".utf8), in: addon3)
+        let outsideHead = try TestSupport.writeFile("HEAD", content: Data("ref: refs/heads/main\n".utf8), in: outside)
+        try fm.createSymbolicLink(at: addon3.appending(path: ".git/HEAD"), withDestinationURL: outsideHead)
+        let checkout3 = GitCheckout(at: addon3)
+        #expect(checkout3 != nil)
+        #expect(checkout3?.branch == nil)
+        #expect(checkout3?.commit == nil)
+
+        // 4. .git/refs/heads/main is a symlink -> loose ref rejected
+        let addon4 = root.appending(path: "Addon4")
+        _ = try TestSupport.writeFile(".git/config", content: Data("[remote \"origin\"]\n\turl = https://github.com/example/addon.git\n".utf8), in: addon4)
+        _ = try TestSupport.writeFile(".git/HEAD", content: Data("ref: refs/heads/main\n".utf8), in: addon4)
+        try fm.createDirectory(at: addon4.appending(path: ".git/refs/heads"), withIntermediateDirectories: true)
+        let outsideRef = try TestSupport.writeFile("main-ref", content: Data("\(validCommit)\n".utf8), in: outside)
+        try fm.createSymbolicLink(at: addon4.appending(path: ".git/refs/heads/main"), withDestinationURL: outsideRef)
+        let checkout4 = GitCheckout(at: addon4)
+        #expect(checkout4?.branch == "main")
+        #expect(checkout4?.commit == nil)
+
+        // 5. .git/packed-refs is a symlink -> packed-refs rejected
+        let addon5 = root.appending(path: "Addon5")
+        _ = try TestSupport.writeFile(".git/config", content: Data("[remote \"origin\"]\n\turl = https://github.com/example/addon.git\n".utf8), in: addon5)
+        _ = try TestSupport.writeFile(".git/HEAD", content: Data("ref: refs/heads/main\n".utf8), in: addon5)
+        let outsidePacked = try TestSupport.writeFile("packed-refs", content: Data("\(validCommit) refs/heads/main\n".utf8), in: outside)
+        try fm.createSymbolicLink(at: addon5.appending(path: ".git/packed-refs"), withDestinationURL: outsidePacked)
+        let checkout5 = GitCheckout(at: addon5)
+        #expect(checkout5?.commit == nil)
+
+        // 6. .git/index is a symlink -> GitIndex & LocalChanges reject it
+        let addon6 = root.appending(path: "Addon6")
+        try fm.createDirectory(at: addon6.appending(path: ".git"), withIntermediateDirectories: true)
+        let validIndex = makeMinimalGitIndex()
+        let outsideIndex = try TestSupport.writeFile("index", content: validIndex, in: outside)
+        try fm.createSymbolicLink(at: addon6.appending(path: ".git/index"), withDestinationURL: outsideIndex)
+        #expect(GitIndex(contentsOf: addon6.appending(path: ".git/index")) == nil)
+        #expect(LocalChanges(of: addon6) == nil)
+    }
+
+    @Test("GitCheckout.isUsableBranch validates safe branch names")
+    func usableBranchValidation() {
+        #expect(GitCheckout.isUsableBranch("main"))
+        #expect(GitCheckout.isUsableBranch("feature/turtle-1.18"))
+        #expect(GitCheckout.isUsableBranch("v1.2+build_3"))
+
+        let invalid = [
+            "",
+            "-u",
+            "--upload-pack=evil",
+            "/main",
+            "main/",
+            "main.",
+            "a..b",
+            "a//b",
+            "branch with spaces",
+            "branch\nnewline",
+            String(repeating: "a", count: 201),
+        ]
+        for branch in invalid {
+            #expect(!GitCheckout.isUsableBranch(branch))
+        }
+    }
+
+    // MARK: - Multi-interface .toc & Bounded Reads
+
+    @Test("Multi-interface .toc parsing handles comma-separated and repeated Interface headers")
+    func multiInterfaceTocParsing() throws {
+        let root = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        // Comma-separated
+        let parsed = AddonMetadata.parseInterfaces("11200, 11302 , 11200, 11800")
+        #expect(parsed == ["11200", "11302", "11800"])
+        #expect(AddonMetadata.isCompatible(interfaces: parsed, targetInterfaces: ["11200"]))
+        #expect(AddonMetadata.isCompatible(interfaces: ["11302", "11800"], targetInterfaces: ["11800"]))
+        #expect(!AddonMetadata.isCompatible(interfaces: ["11302"], targetInterfaces: ["11200"]))
+
+        // Repeated ## Interface: headers in a .toc file
+        let tocContent = """
+        ## Interface: 11302
+        ## Interface: 11200
+        ## Title: |cff00ff00Multi|rAddon
+        ## Notes: Supports multiple clients
+        """
+        _ = try TestSupport.writeFile("Interface/AddOns/MultiAddon/MultiAddon.toc", content: Data(tocContent.utf8), in: root)
+        let installed = Addons.installed(in: root)
+        #expect(installed.count == 1)
+        let addon = try #require(installed.first)
+        #expect(addon.title == "MultiAddon")
+        #expect(addon.interfaces == ["11302", "11200"])
+        #expect(addon.isCompatible(with: ["11200"]))
+        #expect(addon.isCompatible(with: ["11302"]))
+        #expect(!addon.isCompatible(with: ["11400"]))
+    }
+
+    @Test("Bounded .toc read rejects files over 256 KiB and symlinks")
+    func boundedTocRead() throws {
+        let root = try TestSupport.makeTempDirectory()
+        let outside = try TestSupport.makeTempDirectory()
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: outside)
+        }
+
+        // Exactly 256 KiB -> accepted
+        let header = "## Title: ExactLimit\n"
+        let exactPadding = String(repeating: " ", count: Int(Addons.maxTocBytes) - header.utf8.count)
+        let exactURL = try TestSupport.writeFile("Exact.toc", content: Data((header + exactPadding).utf8), in: root)
+        #expect(Addons.tocFields(at: exactURL)?["Title"] == "ExactLimit")
+
+        // 256 KiB + 1 byte -> rejected
+        let overURL = try TestSupport.writeFile("Over.toc", content: Data((header + exactPadding + "x").utf8), in: root)
+        #expect(Addons.tocFields(at: overURL) == nil)
+
+        // Symlink .toc -> rejected
+        let targetToc = try TestSupport.writeFile("Real.toc", content: Data("## Title: Symlinked\n".utf8), in: outside)
+        let linkToc = root.appending(path: "Link.toc")
+        try FileManager.default.createSymbolicLink(at: linkToc, withDestinationURL: targetToc)
+        #expect(Addons.tocFields(at: linkToc) == nil)
+    }
+
+    // MARK: - OctoWoW-exclusive warning & HTTPS-only validation
+
+    @Test("OctoWoW-exclusive flag warns without blocking local inspection")
+    func octoExclusiveWarning() {
+        let octoEntry = CatalogAddon(
+            name: "OctoHelper",
+            git: "https://git.octowow.st/git/octo/OctoHelper.git",
+            toc: ["Title": "OctoHelper", "Notes": "Requires OctoLogin"],
+            description: "OctoWoW helper"
+        )
+        #expect(octoEntry.isOctoExclusive)
+        #expect(octoEntry.octoExclusiveWarnings.count == 2)
+
+        let cleanEntry = CatalogAddon(
+            name: "pfQuest",
+            git: "https://github.com/shagu/pfQuest.git",
+            toc: ["Title": "pfQuest", "Interface": "11200"]
+        )
+        #expect(!cleanEntry.isOctoExclusive)
+        #expect(cleanEntry.octoExclusiveWarnings.isEmpty)
+    }
+
+    @Test("HTTPS-only validation blocks http, octowow.st, and non-HTTPS README images")
+    func httpsOnlyAndReadmeImages() {
+        #expect(Addons.usableAddress("http://github.com/example/addon.git") == nil)
+        #expect(Addons.usableAddress("https://git.octowow.st/git/octo/addon.git") == nil)
+        #expect(Addons.usableAddress("https://github.com/noinstances/octomac.git") == nil)
+        #expect(Addons.usableAddress("--upload-pack=evil") == nil)
+        #expect(Addons.usableAddress("https://user:pass@github.com/example/addon.git") == nil)
+        #expect(Addons.usableAddress("https://github.com/example/addon.git") == "https://github.com/example/addon.git")
+
+        let base = URL(string: "https://raw.githubusercontent.com/example/addon/main/")!
+        #expect(AddonReadmes.picture("http://example.com/img.png", base: base) == nil)
+        #expect(AddonReadmes.picture("https://octowow.st/img.png", base: base) == nil)
+        #expect(
+            AddonReadmes.picture("https://github.com/example/addon/blob/main/preview.png", base: base)
+                == URL(string: "https://raw.githubusercontent.com/example/addon/main/preview.png")
+        )
+        #expect(
+            AddonReadmes.picture("images/shot.png", base: base)
+                == URL(string: "https://raw.githubusercontent.com/example/addon/main/images/shot.png")
+        )
+    }
+
+    // MARK: - FavoriteAddon & Canonical Repo Matching
+
+    @Test("FavoriteAddon rejects embedded credentials, control chars, and invalid branches")
+    func favoriteCredentialAndBranchRejection() {
+        #expect(FavoriteAddon(gitURL: "https://user:pass@github.com/example/addon.git") == nil)
+        #expect(FavoriteAddon(gitURL: "https://token@github.com/example/addon.git") == nil)
+        #expect(FavoriteAddon(gitURL: "https://github.com/example/addon.git\u{0007}") == nil)
+        #expect(FavoriteAddon(gitURL: "http://github.com/example/addon.git") == nil)
+        #expect(FavoriteAddon(gitURL: "https://github.com/example/addon.git", branch: "-bad") == nil)
+        #expect(FavoriteAddon(gitURL: "https://github.com/example/addon.git", branch: "../evil") == nil)
+
+        let valid = FavoriteAddon(gitURL: "https://github.com/example/MyAddon.git", branch: "main")
+        #expect(valid != nil)
+        #expect(valid?.title == "MyAddon")
+        #expect(valid?.branch == "main")
+    }
+
+    @Test("Canonical repository matching normalizes URLs with configurable hostAliases")
+    func canonicalRepoMatching() {
+        let a = "https://www.github.com/Shagu/pfQuest.git/"
+        let b = "git@github.com:shagu/pfQuest"
+        #expect(FavoriteAddon.repositoryKey(a) == "github.com/shagu/pfquest")
+        #expect(FavoriteAddon.repositoryKey(b) == "github.com/shagu/pfquest")
+        #expect(Addons.matchesRepository(a, b))
+
+        // No hardcoded octowow.st alias by default
+        #expect(
+            FavoriteAddon.repositoryKey("https://octowow.st/git/a/b")
+                != FavoriteAddon.repositoryKey("https://git.octowow.st/git/a/b")
+        )
+
+        // Configurable hostAliases works when explicitly provided
+        let aliases = ["mirror.example.org": "git.example.org"]
+        #expect(
+            Addons.matchesRepository(
+                "https://mirror.example.org/team/addon.git",
+                "https://git.example.org/team/addon",
+                hostAliases: aliases
+            )
+        )
+    }
+
+    // MARK: - AddonRepositoryStore & Per-Catalog Error Isolation
+
+    @Test("AddonRepositoryStore persists repos, loads local JSON, fetches HTTPS JSON, and isolates errors")
+    func repositoryStoreAndErrorIsolation() async throws {
+        let dir = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let storeFile = dir.appending(path: "addon-repos.json")
+        let store = AddonRepositoryStore(fileURL: storeFile)
+
+        // Empty by default (zero OctoWoW defaults)
+        #expect(try store.load().isEmpty)
+
+        // Rejects http://, embedded credentials, and octowow.st
+        #expect(throws: AddonError.self) {
+            _ = try AddonRepositoryConfig(name: "Insecure", url: URL(string: "http://example.com/addons.json")!)
+        }
+        #expect(throws: AddonError.self) {
+            _ = try AddonRepositoryConfig(name: "Creds", url: URL(string: "https://u:p@example.com/addons.json")!)
+        }
+        #expect(throws: AddonError.self) {
+            _ = try AddonRepositoryConfig(name: "Blocked", url: URL(string: "https://octowow.st/api/addons.json")!)
+        }
+
+        // Local file:// JSON catalog
+        let localCatalogData = Data("""
+        [
+          {
+            "name": "LocalAddon",
+            "git": "https://github.com/example/LocalAddon.git",
+            "toc": { "Title": "LocalAddon", "Interface": "11200" }
+          }
+        ]
+        """.utf8)
+        let localURL = try TestSupport.writeFile("local-catalog.json", content: localCatalogData, in: dir)
+
+        let localRepo = try AddonRepositoryConfig(id: "local", name: "Local Catalog", url: localURL, isEnabled: true)
+        let goodHTTPSURL = URL(string: "https://catalog.example.invalid/addons.json")!
+        let badHTTPSURL = URL(string: "https://broken.example.invalid/addons.json")!
+        let disabledURL = URL(string: "https://disabled.example.invalid/addons.json")!
+
+        let goodRepo = try AddonRepositoryConfig(id: "good-https", name: "Good HTTPS", url: goodHTTPSURL, isEnabled: true)
+        let badRepo = try AddonRepositoryConfig(id: "bad-https", name: "Bad HTTPS", url: badHTTPSURL, isEnabled: true)
+        let disabledRepo = try AddonRepositoryConfig(id: "disabled", name: "Disabled", url: disabledURL, isEnabled: false)
+
+        try store.save([localRepo, goodRepo, badRepo, disabledRepo])
+        let loaded = try store.load()
+        #expect(loaded.count == 4)
+
+        try store.setEnabled(id: "disabled", isEnabled: false)
+
+        // Stubbed offline URLSession
+        let remotePayload = Data("""
+        [
+          {
+            "name": "RemoteAddon",
+            "git": "https://codeberg.org/example/RemoteAddon.git",
+            "toc": { "Title": "RemoteAddon", "Interface": "11200" }
+          }
+        ]
+        """.utf8)
+
+        StubAddonURLProtocol.setHandler { request in
+            guard let url = request.url else { throw URLError(.badURL) }
+            if url == goodHTTPSURL {
+                let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                return (resp, remotePayload)
+            }
+            if url == badHTTPSURL {
+                let resp = HTTPURLResponse(url: url, statusCode: 503, httpVersion: nil, headerFields: nil)!
+                return (resp, Data("Service Unavailable".utf8))
+            }
+            throw URLError(.cannotFindHost)
+        }
+        defer { StubAddonURLProtocol.setHandler(nil) }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubAddonURLProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+
+        let result = await store.fetchAllCatalogs(session: session)
+        #expect(result.addons.map(\.name) == ["LocalAddon", "RemoteAddon"])
+        #expect(result.errorsByRepoID.count == 1)
+        #expect(result.errorsByRepoID["bad-https"] != nil)
+        #expect(result.errorsByRepoID["disabled"] == nil)
+    }
+
+    // MARK: - Helpers
+
+    private func makeMinimalGitIndex() -> Data {
+        var bytes = [UInt8](Array("DIRC".utf8))
+        bytes += [0, 0, 0, 2] // version 2
+        bytes += [0, 0, 0, 0] // 0 entries
+        let sha1 = Array(Insecure.SHA1.hash(data: bytes))
+        bytes += sha1
+        return Data(bytes)
+    }
+}
+
+private final class StubAddonURLProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var handler: (@Sendable (URLRequest) throws -> (HTTPURLResponse, Data))?
+
+    static func setHandler(_ newHandler: (@Sendable (URLRequest) throws -> (HTTPURLResponse, Data))?) {
+        lock.withLock { handler = newHandler }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let current = Self.lock.withLock { Self.handler }
+        guard let current else {
+            client?.urlProtocol(self, didFailWithError: URLError(.unknown))
+            return
+        }
+        do {
+            let (response, data) = try current(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}

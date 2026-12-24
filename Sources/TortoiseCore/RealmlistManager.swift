@@ -1,0 +1,186 @@
+import Foundation
+
+/// Protects and manages `realmlist.wtf` and `WTF/Config.wtf` `realmList` (`P2-05`).
+/// Confirmed on Turtle WoW `1.18.1-7272-Hotfix-2026-04-12`: BOTH files store the realm address!
+public enum RealmlistManager {
+    public struct AuditReport: Sendable, Equatable {
+        public let realmlistValue: String?
+        public let configRealmListValue: String?
+        public let configRealmNameValue: String?
+        public let patchlistDirectives: [String]
+        public let configPatchlistValue: String?
+        public let hasOctoOverride: Bool
+        public let matchesProfile: Bool?
+    }
+
+    public struct ApplyResult: Sendable, Equatable {
+        public let updatedRealmlist: Bool
+        public let updatedConfigRealmList: Bool
+        public let commentedOutPatchlists: [String]
+        public let backedUpOriginalRealmlist: Bool
+        public let backedUpOriginalConfig: Bool
+    }
+
+    public static func backupsDirectory(in clientRoot: URL) -> URL {
+        clientRoot.standardizedFileURL
+            .appending(path: LauncherIdentity.clientStateFolderName, directoryHint: .isDirectory)
+            .appending(path: "backups", directoryHint: .isDirectory)
+    }
+
+    public static func originalRealmlistBackupURL(in clientRoot: URL) -> URL {
+        backupsDirectory(in: clientRoot).appending(path: "realmlist.wtf.original", directoryHint: .notDirectory)
+    }
+
+    public static func originalConfigBackupURL(in clientRoot: URL) -> URL {
+        backupsDirectory(in: clientRoot).appending(path: "Config.wtf.original", directoryHint: .notDirectory)
+    }
+
+    /// Creates verbatim `.original` backups if they do not already exist. Never overwrites an existing backup.
+    @discardableResult
+    public static func ensureOriginalBackups(in clientRoot: URL) throws -> (realmlist: Bool, config: Bool) {
+        let fm = FileManager.default
+        let backupDir = backupsDirectory(in: clientRoot)
+        var didRealmlist = false
+        var didConfig = false
+
+        let realmlistURL = try SafeFS.containedURL(for: "realmlist.wtf", in: clientRoot)
+        let rlBackup = originalRealmlistBackupURL(in: clientRoot)
+        if SafeFileInfo(lstatAt: realmlistURL)?.isRegularFile == true && !fm.fileExists(atPath: rlBackup.path(percentEncoded: false)) {
+            try fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
+            try fm.copyItem(at: realmlistURL, to: rlBackup)
+            didRealmlist = true
+        }
+
+        let configURL = try ConfigWtf.url(in: clientRoot)
+        let cfgBackup = originalConfigBackupURL(in: clientRoot)
+        if SafeFileInfo(lstatAt: configURL)?.isRegularFile == true && !fm.fileExists(atPath: cfgBackup.path(percentEncoded: false)) {
+            try fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
+            try fm.copyItem(at: configURL, to: cfgBackup)
+            didConfig = true
+        }
+
+        return (didRealmlist, didConfig)
+    }
+
+    /// Inspects `realmlist.wtf` and `WTF/Config.wtf` without modifying anything.
+    public static func audit(in clientRoot: URL, expectedProfile: ServerProfile? = nil) throws -> AuditReport {
+        let realmlistURL = try SafeFS.containedURL(for: "realmlist.wtf", in: clientRoot)
+        let rlText = (SafeFileInfo(lstatAt: realmlistURL)?.isRegularFile == true)
+            ? (try? String(contentsOf: realmlistURL, encoding: .utf8))
+            : nil
+
+        var rlValue: String?
+        var patchlists: [String] = []
+        if let rlText {
+            for raw in rlText.split(separator: "\n", omittingEmptySubsequences: false) {
+                let line = raw.hasSuffix("\r") ? raw.dropLast() : raw
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if trimmed.isEmpty || trimmed.hasPrefix("#") || trimmed.hasPrefix(";") { continue }
+                let lower = trimmed.lowercased()
+                if lower.hasPrefix("set realmlist ") {
+                    rlValue = String(trimmed.dropFirst("set realmlist ".count)).trimmingCharacters(in: .whitespaces)
+                } else if lower.hasPrefix("set patchlist ") {
+                    patchlists.append(trimmed)
+                }
+            }
+        }
+
+        let cfgRealmList = ConfigWtf.value(of: "realmList", in: clientRoot)
+        let cfgRealmName = ConfigWtf.value(of: "realmName", in: clientRoot)
+        let cfgPatchlist = ConfigWtf.value(of: "patchlist", in: clientRoot)
+
+        let combinedCheck = [rlValue, cfgRealmList, cfgPatchlist].compactMap { $0 } + patchlists
+        let hasOcto = combinedCheck.contains { $0.lowercased().contains("octowow.st") }
+
+        let matches: Bool?
+        if let expectedProfile {
+            let target = expectedProfile.formattedAddress.lowercased()
+            matches = (rlValue?.lowercased() == target) && (cfgRealmList?.lowercased() == target) && !hasOcto && patchlists.isEmpty
+        } else {
+            matches = nil
+        }
+
+        return AuditReport(
+            realmlistValue: rlValue,
+            configRealmListValue: cfgRealmList,
+            configRealmNameValue: cfgRealmName,
+            patchlistDirectives: patchlists,
+            configPatchlistValue: cfgPatchlist,
+            hasOctoOverride: hasOcto,
+            matchesProfile: matches
+        )
+    }
+
+    /// Backs up originals, applies `profile` to BOTH `realmlist.wtf` and `WTF/Config.wtf` `realmList`,
+    /// preserves CRLF and unrelated lines, and comments out any active `set patchlist` lines.
+    public static func apply(_ profile: ServerProfile, to clientRoot: URL) throws -> ApplyResult {
+        try profile.validate()
+        let backups = try ensureOriginalBackups(in: clientRoot)
+
+        let realmlistURL = try SafeFS.containedURL(for: "realmlist.wtf", in: clientRoot)
+        let existing = (try? String(contentsOf: realmlistURL, encoding: .utf8)) ?? ""
+        let newline = existing.contains("\r\n") ? "\r\n" : (existing.isEmpty ? "\r\n" : "\n")
+        let hadTrailing = existing.isEmpty || existing.hasSuffix("\n")
+        var lines: [String] = existing.isEmpty ? [] : existing.split(separator: "\n", omittingEmptySubsequences: false).map {
+            $0.hasSuffix("\r") ? String($0.dropLast()) : String($0)
+        }
+        if !existing.isEmpty && hadTrailing && lines.last == "" { lines.removeLast() }
+
+        let desiredLine = "set realmlist \(profile.formattedAddress)"
+        var replaced = false
+        var commentedPatchlists: [String] = []
+        for i in lines.indices {
+            let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
+            let lower = trimmed.lowercased()
+            if lower.hasPrefix("set realmlist ") {
+                lines[i] = desiredLine
+                replaced = true
+            } else if lower.hasPrefix("set patchlist ") && !profile.setPatchlist {
+                commentedPatchlists.append(trimmed)
+                lines[i] = "; disabled-by-tortoise: \(trimmed)"
+            }
+        }
+        if !replaced {
+            lines.append(desiredLine)
+        }
+        let body = lines.joined(separator: newline) + (hadTrailing ? newline : "")
+        let updatedRL = body != existing
+        if updatedRL {
+            try Data(body.utf8).write(to: realmlistURL, options: .atomic)
+        }
+
+        let updatedCfg = try ConfigWtf.set("realmList", to: profile.formattedAddress, in: clientRoot)
+        return ApplyResult(
+            updatedRealmlist: updatedRL,
+            updatedConfigRealmList: updatedCfg,
+            commentedOutPatchlists: commentedPatchlists,
+            backedUpOriginalRealmlist: backups.realmlist,
+            backedUpOriginalConfig: backups.config
+        )
+    }
+
+    /// Restores the original backed-up `realmlist.wtf` (and `WTF/Config.wtf` if backed up).
+    @discardableResult
+    public static func restoreOriginalBackups(in clientRoot: URL) throws -> Bool {
+        let fm = FileManager.default
+        var restored = false
+
+        let rlBackup = originalRealmlistBackupURL(in: clientRoot)
+        if fm.fileExists(atPath: rlBackup.path(percentEncoded: false)) {
+            let target = try SafeFS.containedURL(for: "realmlist.wtf", in: clientRoot)
+            let data = try Data(contentsOf: rlBackup)
+            try data.write(to: target, options: .atomic)
+            restored = true
+        }
+
+        let cfgBackup = originalConfigBackupURL(in: clientRoot)
+        if fm.fileExists(atPath: cfgBackup.path(percentEncoded: false)) {
+            let target = try ConfigWtf.url(in: clientRoot)
+            let data = try Data(contentsOf: cfgBackup)
+            try data.write(to: target, options: .atomic)
+            restored = true
+        }
+
+        return restored
+    }
+}

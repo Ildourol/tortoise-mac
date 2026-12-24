@@ -1,0 +1,32 @@
+# macOS & Xcode / SwiftPM
+.DS_Store
+/.build
+/.swiftpm
+/Packages
+xcuserdata/
+DerivedData/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+.vscode/
+
+# Build & release outputs
+/build
+/dist
+
+# Read-only upstream clone (pinned externally; never commit inside this repo)
+/upstream
+
+# Never commit game client files, archives, configs, credentials, or signing keys
+*.mpq
+*.MPQ
+*.exe
+*.dll
+*.dmp
+*.p12
+*.pem
+*.key
+*.pfx
+servers.json
+addon-repos.json
+realmlist.wtf
+Config.wtf
+.tortoise/

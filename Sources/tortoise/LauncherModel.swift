@@ -1,0 +1,846 @@
+import AppKit
+import Foundation
+import Observation
+import TortoiseCore
+
+/// Central state and orchestration model for the Tortoise SwiftUI app.
+/// Mirrors OctoMac's UX model while enforcing zero OctoWoW game coupling,
+/// clean vanilla Turtle WoW `1.18.1-7272` defaults, and `TortoiseCore` safety checks.
+@MainActor
+@Observable
+final class LauncherModel {
+    enum Activity: Equatable {
+        case idle
+        case inspecting
+        case importing(String)
+        case verifying
+        case preparing(String)
+        case starting
+        case playing
+    }
+
+    enum ClientHealth: Equatable {
+        case noFolder
+        case invalid(String)
+        case ready(ClientInspectionReport)
+    }
+
+    struct Notice: Equatable {
+        let title: String
+        let detail: String?
+        let revealURL: URL?
+        let isError: Bool
+    }
+
+    /// Persisted user preferences (`UserDefaults`, zero hardcoded server IPs).
+    private enum Keys {
+        static let clientFolder = "clientFolder"
+        static let selectedServerID = "selectedServerID"
+        static let runtime = "runtime"
+        static let renderer = "renderer"
+        static let d9vkPolicy = "d9vkPolicy"
+        static let wineRosettaPolicy = "wineRosettaPolicy"
+        static let useVanillaFixes = "useVanillaFixesIfPresent"
+        static let clearWDB = "clearWDBBeforeLaunch"
+        static let metalHUD = "metalHUD"
+        static let displayOptions = "displayOptions"
+        static let favoriteAddons = "favoriteAddons"
+        static let checkLauncherUpdates = "checkLauncherUpdates"
+        static let releaseFeedURL = "releaseFeedURL"
+    }
+
+    let paths = LauncherPaths()
+    let serverStore: ServerProfileStore
+    let addonRepoStore: AddonRepositoryStore
+    let defaults = UserDefaults.standard
+
+    // MARK: - Core State
+
+    var clientFolder: URL? {
+        didSet { defaults.set(clientFolder?.path(percentEncoded: false), forKey: Keys.clientFolder) }
+    }
+    var inspection: ClientInspectionReport?
+    var health: ClientHealth = .noFolder
+    var activity: Activity = .idle
+    var notice: Notice?
+    var errorMessage: String?
+    var lastStartedAt: Date?
+    var gameIsRunning = false
+    var waitingInBackground = false
+    var quitRequested = false
+
+    // MARK: - Server Profiles
+
+    var servers: [ServerProfile] = []
+    var selectedServerID: UUID? {
+        didSet { defaults.set(selectedServerID?.uuidString, forKey: Keys.selectedServerID) }
+    }
+    var realmlistAudit: RealmlistManager.AuditReport?
+
+    var selectedServer: ServerProfile? {
+        servers.first { $0.id == selectedServerID } ?? servers.first
+    }
+
+    // MARK: - Runtime & Display
+
+    var runtime: WineRuntime {
+        didSet { defaults.set(runtime.rawValue, forKey: Keys.runtime) }
+    }
+    var renderer: Renderer {
+        didSet { defaults.set(renderer.rawValue, forKey: Keys.renderer) }
+    }
+    var d9vkPolicy: D9VKPolicy {
+        didSet { defaults.set(d9vkPolicy.rawValue, forKey: Keys.d9vkPolicy) }
+    }
+    var wineRosettaPolicy: WineRosettaPolicy {
+        didSet { defaults.set(wineRosettaPolicy.rawValue, forKey: Keys.wineRosettaPolicy) }
+    }
+    var useVanillaFixesIfPresent: Bool {
+        didSet { defaults.set(useVanillaFixesIfPresent, forKey: Keys.useVanillaFixes) }
+    }
+    var clearWDBBeforeLaunch: Bool {
+        didSet { defaults.set(clearWDBBeforeLaunch, forKey: Keys.clearWDB) }
+    }
+    var metalHUD: Bool {
+        didSet { defaults.set(metalHUD, forKey: Keys.metalHUD) }
+    }
+    var displayOptions: DisplayOptions {
+        didSet {
+            if let data = try? JSONEncoder().encode(displayOptions) {
+                defaults.set(data, forKey: Keys.displayOptions)
+            }
+        }
+    }
+    var hostCapabilities: HostPlatform.CapabilityReport = HostPlatform.currentCapabilities
+    var wineRosettaInstalled = false
+    var wineFexInstalled = false
+    var installedKitFiles: [String] = []
+    var runtimeProgress: RuntimeProgress?
+
+    // MARK: - Addons & Custom Repos
+
+    var installedAddons: [InstalledAddon] = []
+    var catalogAddons: [CatalogAddon] = []
+    var addonRepos: [AddonRepositoryConfig] = []
+    var addonRepoErrors: [String: String] = [:]
+    var favoriteAddons: [FavoriteAddon] = [] {
+        didSet {
+            if let data = try? JSONEncoder().encode(favoriteAddons) {
+                defaults.set(data, forKey: Keys.favoriteAddons)
+            }
+        }
+    }
+    var gitAvailable = false
+    var addonUpdates: Set<String> = []
+    var addonBusy = false
+    var addonMessage: String?
+    var addonError: String?
+
+    // MARK: - Custom MPQ Patches
+
+    var patches: [ManagedPatch] = []
+    var patchConflicts: [PatchConflict] = []
+    var patchBackups: [PatchBackup] = []
+    var patchBusy = false
+    var patchMessage: String?
+    var patchError: String?
+
+    // MARK: - Diagnostics & Optional Launcher Self-Update
+
+    var diagnostics: DiagnosticsSnapshot?
+    var collectingLogs = false
+    var checkLauncherUpdates: Bool {
+        didSet { defaults.set(checkLauncherUpdates, forKey: Keys.checkLauncherUpdates) }
+    }
+    var releaseFeedURLString: String {
+        didSet { defaults.set(releaseFeedURLString, forKey: Keys.releaseFeedURL) }
+    }
+    var availableRelease: LauncherReleaseInfo?
+    var updateCheckStatus: String = "Self-updates disabled (no feed configured)"
+
+    private var started = false
+    private var watchTask: Task<Void, Never>?
+
+    var mainDisplay: DisplayInfo? {
+        guard let screen = NSScreen.screens.first else { return nil }
+        let scale = screen.backingScaleFactor
+        return DisplayInfo(
+            pixelWidth: Int((screen.frame.width * scale).rounded()),
+            pixelHeight: Int((screen.frame.height * scale).rounded()),
+            pointWidth: Int(screen.frame.width.rounded()),
+            pointHeight: Int(screen.frame.height.rounded())
+        )
+    }
+
+    init() {
+        self.serverStore = ServerProfileStore(fileURL: paths.serversFile)
+        self.addonRepoStore = AddonRepositoryStore(fileURL: paths.addonReposFile)
+
+        self.clientFolder = defaults.string(forKey: Keys.clientFolder).map { URL(filePath: $0, directoryHint: .isDirectory) }
+        self.selectedServerID = defaults.string(forKey: Keys.selectedServerID).flatMap(UUID.init(uuidString:))
+
+        let savedRuntime = defaults.string(forKey: Keys.runtime).flatMap(WineRuntime.init(rawValue:)) ?? .rosetta
+        self.runtime = (savedRuntime == .fex && !WineRuntime.fexSupported) ? .rosetta : savedRuntime
+        self.renderer = defaults.string(forKey: Keys.renderer).flatMap(Renderer.init(rawValue:)) ?? .automatic
+        self.d9vkPolicy = defaults.string(forKey: Keys.d9vkPolicy).flatMap(D9VKPolicy.init(rawValue:)) ?? .none
+        self.wineRosettaPolicy = defaults.string(forKey: Keys.wineRosettaPolicy).flatMap(WineRosettaPolicy.init(rawValue:)) ?? .none
+        self.useVanillaFixesIfPresent = defaults.bool(forKey: Keys.useVanillaFixes)
+        self.clearWDBBeforeLaunch = defaults.object(forKey: Keys.clearWDB) as? Bool ?? true
+        self.metalHUD = defaults.bool(forKey: Keys.metalHUD)
+        self.displayOptions = defaults.data(forKey: Keys.displayOptions)
+            .flatMap { try? JSONDecoder().decode(DisplayOptions.self, from: $0) } ?? DisplayOptions()
+        self.favoriteAddons = defaults.data(forKey: Keys.favoriteAddons).map(FavoriteAddon.list(from:)) ?? []
+        self.checkLauncherUpdates = defaults.bool(forKey: Keys.checkLauncherUpdates)
+        self.releaseFeedURLString = defaults.string(forKey: Keys.releaseFeedURL) ?? ""
+    }
+
+    // MARK: - Lifecycle
+
+    func start() async {
+        guard !started else { return }
+        started = true
+        loadServers()
+        loadAddonRepos()
+        refreshRuntimeStatus()
+        await refreshClientStatus()
+        await loadAddons()
+        reloadPatches()
+        refreshDiagnostics()
+        let running = await GameLauncher.runtimesRunning(paths: paths)
+        if !running.isEmpty {
+            gameIsRunning = true
+            activity = .playing
+            watchRunningWine()
+        }
+    }
+
+    func waitInBackground() {
+        waitingInBackground = true
+    }
+
+    func returnFromBackground() {
+        waitingInBackground = false
+        refreshRuntimeStatus()
+        refreshDiagnostics()
+    }
+
+    // MARK: - Client Management
+
+    func chooseClientFolder(_ url: URL) async {
+        clientFolder = url.standardizedFileURL
+        errorMessage = nil
+        notice = nil
+        await refreshClientStatus()
+        await loadAddons()
+        reloadPatches()
+        refreshDiagnostics()
+    }
+
+    func refreshClientStatus() async {
+        guard let folder = clientFolder else {
+            inspection = nil
+            realmlistAudit = nil
+            health = .noFolder
+            return
+        }
+        activity = .inspecting
+        let expected = selectedServer
+        let outcome = await Task.detached { () -> (ClientInspectionReport?, RealmlistManager.AuditReport?, String?) in
+            do {
+                let report = try ClientInspector.inspect(clientRoot: folder)
+                let audit = try? RealmlistManager.audit(in: folder, expectedProfile: expected)
+                return (report, audit, nil)
+            } catch {
+                return (nil, nil, error.localizedDescription)
+            }
+        }.value
+        activity = .idle
+        if let report = outcome.0 {
+            inspection = report
+            realmlistAudit = outcome.1
+            health = .ready(report)
+            _ = try? GameFonts.extractFrizQuadrata(fromClientRoot: folder, paths: paths)
+        } else {
+            inspection = nil
+            realmlistAudit = nil
+            health = .invalid(outcome.2 ?? "Could not inspect selected folder.")
+        }
+    }
+
+    func importInPlace() async {
+        guard let folder = clientFolder else { return }
+        activity = .importing("Registering client in place…")
+        errorMessage = nil
+        do {
+            let result = try await Task.detached {
+                try ClientImporter.importInPlace(sourceFolder: folder)
+            }.value
+            notice = Notice(
+                title: "Client registered",
+                detail: "\(result.manifest.entries.count) files hashed in \(LauncherIdentity.clientStateFolderName)/import-manifest.json (original files untouched).",
+                revealURL: result.clientRoot,
+                isError: false
+            )
+            await refreshClientStatus()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        activity = .idle
+    }
+
+    func copyClient(to destination: URL) async {
+        guard let source = clientFolder else { return }
+        activity = .importing("Copying client…")
+        errorMessage = nil
+        do {
+            let result = try await Task.detached {
+                try ClientImporter.copyClient(from: source, to: destination)
+            }.value
+            clientFolder = result.clientRoot
+            notice = Notice(
+                title: "Client copied & verified",
+                detail: "\(result.copiedFiles) files copied safely to \(result.clientRoot.displayPath). Original folder untouched.",
+                revealURL: result.clientRoot,
+                isError: false
+            )
+            await refreshClientStatus()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        activity = .idle
+    }
+
+    func installFromZip(archive: URL, destination: URL) async {
+        activity = .importing("Validating & extracting ZIP…")
+        errorMessage = nil
+        do {
+            let result = try await Task.detached {
+                try ZipInstaller.install(archiveURL: archive, to: destination)
+            }.value
+            clientFolder = result.clientRoot
+            notice = Notice(
+                title: "ZIP installed",
+                detail: "\(result.manifest.entries.count) files extracted and verified at \(result.clientRoot.displayPath).",
+                revealURL: result.clientRoot,
+                isError: false
+            )
+            await refreshClientStatus()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        activity = .idle
+    }
+
+    func verifyClientIntegrity() async {
+        guard let folder = clientFolder else { return }
+        activity = .verifying
+        errorMessage = nil
+        do {
+            let report = try await Task.detached { () -> IntegrityManifest.VerificationReport in
+                let manifest = try IntegrityManifest.load(from: folder)
+                return try manifest.verify(in: folder)
+            }.value
+            notice = Notice(
+                title: report.baseIntegrityOK ? "Integrity verified" : "Integrity issues found",
+                detail: "OK: \(report.verified.count) · Missing: \(report.missing.count) · Modified: \(report.modified.count) · Symlinks: \(report.symlinkViolations.count) · Unexpected (kept): \(report.unexpectedFiles.count)",
+                revealURL: folder,
+                isError: !report.baseIntegrityOK
+            )
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        activity = .idle
+    }
+
+    func uninstallLauncherData(keepServers: Bool) async {
+        let folder = clientFolder
+        let paths = self.paths
+        do {
+            let res = try await Task.detached {
+                try ClientImporter.uninstallLauncherData(
+                    paths: paths,
+                    clientRoot: folder,
+                    keepServersConfig: keepServers,
+                    deleteGameClient: false
+                )
+            }.value
+            notice = Notice(
+                title: "Launcher data removed",
+                detail: "Removed \(res.removedPaths.count) launcher item(s). Your game client folder was preserved.",
+                revealURL: folder,
+                isError: false
+            )
+            refreshRuntimeStatus()
+            await refreshClientStatus()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Server Configuration & Realmlist
+
+    func loadServers() {
+        servers = (try? serverStore.load()) ?? []
+        if selectedServerID == nil {
+            selectedServerID = servers.first?.id
+        }
+    }
+
+    func saveServer(_ profile: ServerProfile) throws {
+        try profile.validate()
+        var next = servers
+        if let idx = next.firstIndex(where: { $0.id == profile.id }) {
+            next[idx] = profile
+        } else {
+            next.append(profile)
+        }
+        try serverStore.save(next)
+        servers = next
+        selectedServerID = profile.id
+        if let folder = clientFolder {
+            realmlistAudit = try? RealmlistManager.audit(in: folder, expectedProfile: profile)
+        }
+    }
+
+    func deleteServer(id: UUID) {
+        var next = servers
+        next.removeAll { $0.id == id }
+        try? serverStore.save(next)
+        servers = next
+        if selectedServerID == id {
+            selectedServerID = servers.first?.id
+        }
+    }
+
+    func applySelectedServerRealmlist() {
+        guard let folder = clientFolder, let profile = selectedServer else { return }
+        do {
+            let res = try RealmlistManager.apply(profile, to: folder)
+            realmlistAudit = try? RealmlistManager.audit(in: folder, expectedProfile: profile)
+            var notes = ["Applied \(profile.formattedAddress) to realmlist.wtf and WTF/Config.wtf."]
+            if !res.commentedOutPatchlists.isEmpty {
+                notes.append("Commented out \(res.commentedOutPatchlists.count) patchlist line(s).")
+            }
+            notice = Notice(title: "Realmlist updated", detail: notes.joined(separator: " "), revealURL: folder, isError: false)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func restoreOriginalRealmlist() {
+        guard let folder = clientFolder else { return }
+        do {
+            let restored = try RealmlistManager.restoreOriginalBackups(in: folder)
+            realmlistAudit = try? RealmlistManager.audit(in: folder, expectedProfile: selectedServer)
+            notice = Notice(
+                title: restored ? "Backups restored" : "No backups found",
+                detail: restored ? "Restored original realmlist.wtf / WTF/Config.wtf." : "Nothing was backed up yet.",
+                revealURL: folder,
+                isError: false
+            )
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Runtime & Play
+
+    func refreshRuntimeStatus() {
+        hostCapabilities = HostPlatform.currentCapabilities
+        let installer = RuntimeInstaller(paths: paths)
+        wineRosettaInstalled = installer.wineInstalled
+        wineFexInstalled = installer.fexInstalled
+        installedKitFiles = installer.installedKitFiles().map(\.name)
+    }
+
+    func installRuntime(target: WineRuntime, includeKit: Bool) async {
+        errorMessage = nil
+        activity = .preparing("Installing \(target.displayName)…")
+        do {
+            try RuntimeInstaller.validateHost(for: target)
+            let installer = RuntimeInstaller(paths: paths)
+            switch target {
+            case .rosetta:
+                try await installer.install(includeKit: includeKit) { [weak self] progress in
+                    Task { @MainActor in self?.runtimeProgress = progress }
+                }
+            case .fex:
+                try await installer.installFEX { [weak self] progress in
+                    Task { @MainActor in self?.runtimeProgress = progress }
+                }
+            }
+            runtimeProgress = nil
+            refreshRuntimeStatus()
+            notice = Notice(title: "Runtime ready", detail: "\(target.displayName) installed and SHA-256 verified.", revealURL: paths.runtimeDirectory, isError: false)
+        } catch {
+            runtimeProgress = nil
+            errorMessage = error.localizedDescription
+        }
+        activity = .idle
+    }
+
+    func play() async {
+        guard activity == .idle, let folder = clientFolder else { return }
+        errorMessage = nil
+        notice = nil
+        do {
+            try RuntimeInstaller.validateHost(for: runtime)
+            let installer = RuntimeInstaller(paths: paths)
+            let needsKit = (d9vkPolicy == .deployFromKit || wineRosettaPolicy == .deployToMods)
+            if !installer.isInstalled(runtime: runtime, requiringKit: runtime == .rosetta && needsKit) {
+                activity = .preparing("Downloading \(runtime.displayName)…")
+                if runtime == .rosetta {
+                    try await installer.install(includeKit: needsKit) { [weak self] progress in
+                        Task { @MainActor in self?.runtimeProgress = progress }
+                    }
+                } else {
+                    try await installer.installFEX { [weak self] progress in
+                        Task { @MainActor in self?.runtimeProgress = progress }
+                    }
+                }
+                runtimeProgress = nil
+                refreshRuntimeStatus()
+            }
+
+            let launcher = GameLauncher(paths: paths, runtime: runtime)
+            if !launcher.prefixReady {
+                activity = .preparing("Creating Wine prefix (first start only)…")
+                try await launcher.ensurePrefix()
+            }
+
+            activity = .preparing("Preparing clean client…")
+            let x87 = await launcher.x87Engine()
+            let opts = LaunchOptions(
+                renderer: renderer,
+                d9vkPolicy: d9vkPolicy,
+                wineRosettaPolicy: wineRosettaPolicy,
+                useVanillaFixesIfPresent: useVanillaFixesIfPresent,
+                clearWDBBeforeLaunch: clearWDBBeforeLaunch,
+                serverProfile: selectedServer
+            )
+            let prepared = try await Task.detached {
+                try launcher.prepareClient(folder, options: opts)
+            }.value
+
+            if let display = mainDisplay {
+                _ = try? await launcher.matchDisplay(display, options: displayOptions, for: folder)
+            }
+
+            activity = .starting
+            let plan = launcher.plan(
+                for: folder,
+                client: prepared,
+                x87: x87.engine,
+                metalHUD: metalHUD,
+                display: displayOptions,
+                onBattery: PowerSource.isOnBattery
+            )
+            let header = [
+                "\(LauncherIdentity.appName) \(LauncherIdentity.version)",
+                "Runtime: \(runtime.displayName)",
+                "Renderer: \(prepared.renderer.rawValue) | x87: \(x87.engine.rawValue) (\(x87.reason))",
+                prepared.cacheLine,
+            ] + prepared.notes
+
+            let startedAt = Date()
+            lastStartedAt = startedAt
+            let started = try await launcher.start(plan, header: header)
+            gameIsRunning = true
+            quitRequested = false
+            activity = .playing
+            if !prepared.notes.isEmpty {
+                notice = Notice(title: "Game started", detail: prepared.notes.joined(separator: "\n"), revealURL: launcher.logURL, isError: false)
+            }
+            watchTask?.cancel()
+            watchTask = Task {
+                let status = await started.launcherExit.value
+                if started.viaVanillaFixes && status != 0 && !quitRequested {
+                    errorMessage = "VanillaFixes exited with status \(status). Check the launch log for details."
+                }
+                await waitUntilWineStops()
+                if !quitRequested, let crash = launcher.crashReport(in: folder, since: startedAt) {
+                    errorMessage = crash
+                }
+                gameIsRunning = false
+                activity = .idle
+                refreshDiagnostics()
+            }
+        } catch {
+            runtimeProgress = nil
+            errorMessage = error.localizedDescription
+            activity = .idle
+        }
+    }
+
+    func quitGame() {
+        quitRequested = true
+        Task {
+            await GameLauncher(paths: paths, runtime: runtime).stopGame()
+        }
+    }
+
+    func quitGameAndWait() async {
+        quitRequested = true
+        await GameLauncher(paths: paths, runtime: runtime).stopGame()
+        await waitUntilWineStops()
+        gameIsRunning = false
+        activity = .idle
+    }
+
+    private func watchRunningWine() {
+        watchTask?.cancel()
+        watchTask = Task {
+            await waitUntilWineStops()
+            gameIsRunning = false
+            activity = .idle
+        }
+    }
+
+    private func waitUntilWineStops() async {
+        var quiet = 0
+        while quiet < 2 {
+            try? await Task.sleep(for: .seconds(2))
+            let running = await GameLauncher.runtimesRunning(paths: paths)
+            quiet = running.isEmpty ? (quiet + 1) : 0
+        }
+    }
+
+    // MARK: - Addons & Custom Repos
+
+    func loadAddonRepos() {
+        addonRepos = (try? addonRepoStore.load()) ?? []
+    }
+
+    func loadAddons() async {
+        gitAvailable = await Addons.gitAvailable()
+        if let folder = clientFolder {
+            installedAddons = Addons.installed(in: folder)
+        } else {
+            installedAddons = []
+        }
+        await refreshAddonCatalogs()
+    }
+
+    func refreshAddonCatalogs() async {
+        let store = addonRepoStore
+        let result = await store.fetchAllCatalogs()
+        catalogAddons = result.addons
+        addonRepoErrors = result.errorsByRepoID
+    }
+
+    func addAddonRepo(name: String, url: URL) {
+        addonError = nil
+        do {
+            let cfg = try AddonRepositoryConfig(name: name, url: url)
+            try addonRepoStore.add(cfg)
+            loadAddonRepos()
+            Task { await refreshAddonCatalogs() }
+        } catch {
+            addonError = error.localizedDescription
+        }
+    }
+
+    func removeAddonRepo(id: String) {
+        try? addonRepoStore.remove(id: id)
+        loadAddonRepos()
+        Task { await refreshAddonCatalogs() }
+    }
+
+    func toggleAddonRepo(id: String, enabled: Bool) {
+        try? addonRepoStore.setEnabled(id: id, isEnabled: enabled)
+        loadAddonRepos()
+        Task { await refreshAddonCatalogs() }
+    }
+
+    func installAddon(gitURL: String, branch: String? = nil, name: String? = nil) async {
+        guard let folder = clientFolder else { return }
+        addonBusy = true
+        addonError = nil
+        do {
+            let installedName = try await Addons.install(gitURL: gitURL, branch: branch, name: name, in: folder)
+            installedAddons = Addons.installed(in: folder)
+            addonMessage = "Installed \(installedName)."
+        } catch {
+            addonError = error.localizedDescription
+        }
+        addonBusy = false
+    }
+
+    func checkAddonUpdates() async {
+        guard let folder = clientFolder else { return }
+        addonBusy = true
+        addonError = nil
+        var found: Set<String> = []
+        for addon in installedAddons where addon.canUpdate {
+            if (try? await Addons.hasUpdate(addon, in: folder)) == true {
+                found.insert(addon.id)
+            }
+        }
+        addonUpdates = found
+        addonMessage = found.isEmpty ? "All git addons are up to date." : "\(found.count) addon update(s) available."
+        addonBusy = false
+    }
+
+    func updateAddon(_ addon: InstalledAddon) async {
+        guard let folder = clientFolder else { return }
+        addonBusy = true
+        addonError = nil
+        do {
+            let report = try await Addons.update(addon, in: folder)
+            installedAddons = Addons.installed(in: folder)
+            addonUpdates.remove(addon.id)
+            var msg = "Updated \(addon.folder)."
+            if !report.edited.isEmpty { msg += " Moved \(report.edited.count) edited file(s) to Trash." }
+            addonMessage = msg
+        } catch {
+            addonError = error.localizedDescription
+        }
+        addonBusy = false
+    }
+
+    func removeAddon(_ addon: InstalledAddon, removeSettings: Bool) {
+        guard let folder = clientFolder else { return }
+        addonError = nil
+        do {
+            _ = try Addons.remove(addon, in: folder, settings: removeSettings)
+            installedAddons = Addons.installed(in: folder)
+            addonUpdates.remove(addon.id)
+            addonMessage = "Moved \(addon.folder) to Trash."
+        } catch {
+            addonError = error.localizedDescription
+        }
+    }
+
+    func toggleFavorite(_ favorite: FavoriteAddon) {
+        favoriteAddons.toggle(favorite)
+    }
+
+    // MARK: - Custom MPQ Patches
+
+    func reloadPatches() {
+        guard let folder = clientFolder else {
+            patches = []
+            patchConflicts = []
+            patchBackups = []
+            return
+        }
+        patches = PatchManager.listPatches(in: folder)
+        patchConflicts = PatchManager.detectConflicts(in: folder)
+        patchBackups = PatchManager.listBackups(in: folder)
+    }
+
+    func importPatch(from sourceURL: URL, filename: String, title: String, description: String, version: String) {
+        guard let folder = clientFolder else { return }
+        patchBusy = true
+        patchError = nil
+        do {
+            let rec = try PatchManager.importLocalPatch(
+                from: sourceURL,
+                filename: filename,
+                displayName: title.isEmpty ? nil : title,
+                description: description,
+                version: version.isEmpty ? "1.0.0" : version,
+                in: folder
+            )
+            patchMessage = "Imported \(rec.filename) (\(rec.size) B)."
+            reloadPatches()
+        } catch {
+            patchError = error.localizedDescription
+        }
+        patchBusy = false
+    }
+
+    func setPatchEnabled(_ enabled: Bool, filename: String) {
+        guard let folder = clientFolder else { return }
+        patchError = nil
+        do {
+            try PatchManager.setEnabled(enabled, filename: filename, in: folder)
+            reloadPatches()
+        } catch {
+            patchError = error.localizedDescription
+        }
+    }
+
+    func removePatch(filename: String) {
+        guard let folder = clientFolder else { return }
+        patchError = nil
+        do {
+            let backup = try PatchManager.remove(filename: filename, in: folder)
+            patchMessage = "Moved \(filename) to Trash (backup: \(backup.id))."
+            reloadPatches()
+        } catch {
+            patchError = error.localizedDescription
+        }
+    }
+
+    func rollbackPatch(backupID: String) {
+        guard let folder = clientFolder else { return }
+        patchError = nil
+        do {
+            let rec = try PatchManager.rollback(backupID: backupID, in: folder)
+            patchMessage = "Restored \(rec.filename) from backup."
+            reloadPatches()
+        } catch {
+            patchError = error.localizedDescription
+        }
+    }
+
+    // MARK: - Diagnostics & Self-Update
+
+    func refreshDiagnostics() {
+        diagnostics = DiagnosticsSnapshot.collect(paths: paths, clientRoot: clientFolder)
+    }
+
+    func showLaunchLog() {
+        let logURL = GameLauncher(paths: paths, runtime: runtime).logURL
+        if FileManager.default.fileExists(atPath: logURL.path(percentEncoded: false)) {
+            NSWorkspace.shared.open(logURL)
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting([paths.logsDirectory])
+        }
+    }
+
+    func exportRedactedDiagnostics() {
+        collectingLogs = true
+        refreshDiagnostics()
+        let text = diagnostics?.formatted() ?? "No diagnostics available."
+        let panel = NSSavePanel()
+        panel.nameFieldString = "Tortoise-diagnostics.txt"
+        panel.allowedContentTypes = [.plainText]
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try Data(text.utf8).write(to: url, options: .atomic)
+                notice = Notice(title: "Diagnostics saved", detail: "Saved redacted report to \(url.displayPath).", revealURL: url, isError: false)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        collectingLogs = false
+    }
+
+    func checkForLauncherUpdate() async {
+        let trimmed = releaseFeedURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let url = URL(string: trimmed) else {
+            updateCheckStatus = "Self-updates disabled (no feed configured)"
+            availableRelease = nil
+            return
+        }
+        do {
+            try SelfUpdatePolicy.validateFeedURL(url)
+            let config = URLSessionConfiguration.tortoiseDefault
+            let session = URLSession(configuration: config, delegate: HTTPSRedirectGuard(), delegateQueue: nil)
+            defer { session.finishTasksAndInvalidate() }
+            let (data, response) = try await session.data(from: url)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                updateCheckStatus = "Release feed returned non-200 response."
+                return
+            }
+            let release = try SelfUpdatePolicy.parseGitHubRelease(fromJSON: data)
+            availableRelease = release
+            updateCheckStatus = "Latest release: \(release.tag)"
+        } catch {
+            updateCheckStatus = error.localizedDescription
+            availableRelease = nil
+        }
+    }
+}
