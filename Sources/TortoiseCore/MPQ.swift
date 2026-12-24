@@ -260,7 +260,7 @@ public struct MPQArchive {
 
     private static func sector(_ stored: Data, expected: Int, name: String) throws -> Data {
         if expected == 0 { return Data() }
-        if stored.count >= expected { return Data(stored.prefix(expected)) }
+        if stored.count == expected { return stored }
         guard let method = stored.first else { throw MPQError.damaged(name) }
         guard method == 0x02 else {
             throw MPQError.unsupported(String(format: "compression %#04x", method))

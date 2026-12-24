@@ -8,6 +8,7 @@ struct PlayView: View {
     @State private var snapshot: RealmSnapshot?
     @State private var checking = false
     @State private var statusError: String?
+    @State private var statusTask: Task<Void, Never>?
     @Environment(LauncherModel.self) private var model
     @State private var choosingFolder = false
     /// The page's size. The layout follows it, not what happens to fit: a scroll bar coming and
@@ -62,6 +63,9 @@ struct PlayView: View {
         }
         .navigationTitle("Play")
         .onChange(of: model.selectedServer) { _, _ in
+            statusTask?.cancel()
+            statusTask = nil
+            checking = false
             snapshot = nil
             statusError = nil
             pageIndex = 0
@@ -314,17 +318,23 @@ struct PlayView: View {
                         if let players = snapshot.players { Text("\(players) players") }
                     }
                     Button(checking ? "Checking…" : "Check status") {
+                        statusTask?.cancel()
                         checking = true
                         statusError = nil
                         snapshot = nil
                         pageIndex = 0
-                        Task {
-                            defer { checking = false }
+                        let serverID = server.id
+                        statusTask = Task {
                             do {
                                 let result = try await RealmSnapshot.fetch(server)
-                                if server == model.selectedServer { snapshot = result; pageIndex = 0 }
+                                guard !Task.isCancelled, model.selectedServer?.id == serverID else { return }
+                                snapshot = result
+                                pageIndex = 0
+                                checking = false
                             } catch {
-                                if server == model.selectedServer { statusError = error.localizedDescription }
+                                guard !Task.isCancelled, model.selectedServer?.id == serverID else { return }
+                                statusError = error.localizedDescription
+                                checking = false
                             }
                         }
                     }.disabled(checking)

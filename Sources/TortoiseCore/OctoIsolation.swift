@@ -18,7 +18,8 @@ public enum OctoIsolation {
 
     /// Returns `true` if `host` belongs to blocked OctoWoW game infrastructure.
     public static func isBlockedGameHost(_ host: String) -> Bool {
-        let normalized = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var normalized = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        while normalized.hasSuffix(".") { normalized.removeLast() }
         if normalized.isEmpty { return false }
         if blockedGameHosts.contains(normalized) { return true }
         return normalized.hasSuffix(".octowow.st")
@@ -35,13 +36,18 @@ public enum OctoIsolation {
 
     /// Returns `true` when `url` uses HTTPS and is not a blocked OctoWoW game endpoint.
     public static func isAllowedHTTPSDownload(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "https", url.host != nil else { return false }
+        guard url.scheme?.lowercased() == "https",
+              let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil
+        else { return false }
         return !isBlockedGameURL(url)
     }
 
     /// Returns `true` for loopback (`localhost`, `127.0.0.1`, `::1`) or RFC 1918 private LAN IPv4 addresses.
     public static func isLocalOrPrivateHost(_ host: String) -> Bool {
-        let lower = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var lower = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        while lower.hasSuffix(".") { lower.removeLast() }
+        if lower.isEmpty { return false }
         if lower == "localhost" || lower == "::1" || lower == "[::1]" { return true }
         let octets = lower.split(separator: ".", omittingEmptySubsequences: false).compactMap { Int($0) }
         guard octets.count == 4, octets.allSatisfy({ (0...255).contains($0) }) else { return false }
@@ -55,7 +61,10 @@ public enum OctoIsolation {
     /// Validates an optional user-configured server status endpoint.
     /// HTTPS is required by default; plain HTTP is allowed ONLY when explicitly opted in for a local/LAN host.
     public static func isAllowedStatusEndpoint(_ url: URL, allowInsecureLocal: Bool) -> Bool {
-        guard let scheme = url.scheme?.lowercased(), let host = url.host, !host.isEmpty else { return false }
+        guard let scheme = url.scheme?.lowercased(),
+              let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil
+        else { return false }
         if isBlockedGameHost(host) { return false }
         if scheme == "https" { return true }
         if scheme == "http" && allowInsecureLocal && isLocalOrPrivateHost(host) { return true }

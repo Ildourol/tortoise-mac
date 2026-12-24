@@ -215,6 +215,9 @@ public enum AddonReadmes {
         branch: String? = nil,
         session: URLSession? = nil
     ) async throws -> AddonReadme? {
+        if let branch, !branch.isEmpty, !GitCheckout.isUsableBranch(branch) {
+            throw AddonError.unusableBranch(branch)
+        }
         switch repository {
         case .github(let owner, let name):
             return try await github(owner: owner, name: name, branch: branch, session: session)
@@ -238,8 +241,14 @@ public enum AddonReadmes {
         guard OctoIsolation.isAllowedHTTPSDownload(api) else {
             throw TortoiseNetworkError.blockedOrInsecureURL(api)
         }
-        var components = URLComponents(url: api.appending(path: "repos/\(owner)/\(name)/readme"), resolvingAgainstBaseURL: false)!
+        var endpoint = api
+        endpoint.append(component: "repos")
+        endpoint.append(component: owner)
+        endpoint.append(component: name)
+        endpoint.append(component: "readme")
+        var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
         if let branch, !branch.isEmpty {
+            guard GitCheckout.isUsableBranch(branch) else { throw AddonError.unusableBranch(branch) }
             components.queryItems = [URLQueryItem(name: "ref", value: branch)]
         }
         guard let url = components.url, OctoIsolation.isAllowedHTTPSDownload(url) else {
@@ -277,17 +286,29 @@ public enum AddonReadmes {
         branch: String?,
         session: URLSession? = nil
     ) async throws -> AddonReadme? {
+        if let branch, !branch.isEmpty, !GitCheckout.isUsableBranch(branch) {
+            throw AddonError.unusableBranch(branch)
+        }
         let refs = branch.flatMap { $0.isEmpty ? nil : [$0] } ?? ["main", "master"]
         let filenames = ["README.md", "README.markdown", "README.txt", "README"]
+        guard let root = URL(string: "https://\(host)") else { return nil }
         let ownsSession = session == nil
         let activeSession = session ?? defaultSession()
         defer { if ownsSession { activeSession.finishTasksAndInvalidate() } }
 
         for ref in refs {
             for filename in filenames {
-                guard let url = URL(string: "https://\(host)/\(path)/-/raw/\(ref)/\(filename)"),
-                      OctoIsolation.isAllowedHTTPSDownload(url)
-                else { continue }
+                var url = root
+                for segment in path.split(separator: "/") {
+                    url.append(component: String(segment))
+                }
+                url.append(component: "-")
+                url.append(component: "raw")
+                for segment in ref.split(separator: "/") {
+                    url.append(component: String(segment))
+                }
+                url.append(component: filename)
+                guard OctoIsolation.isAllowedHTTPSDownload(url) else { continue }
                 if let fetched = try await fetchRaw(url: url, filename: filename, session: activeSession) {
                     return fetched
                 }
@@ -303,17 +324,28 @@ public enum AddonReadmes {
         branch: String?,
         session: URLSession? = nil
     ) async throws -> AddonReadme? {
+        if let branch, !branch.isEmpty, !GitCheckout.isUsableBranch(branch) {
+            throw AddonError.unusableBranch(branch)
+        }
         let refs = branch.flatMap { $0.isEmpty ? nil : [$0] } ?? ["main", "master"]
         let filenames = ["README.md", "README.markdown", "README.txt", "README"]
+        let root = URL(string: "https://codeberg.org")!
         let ownsSession = session == nil
         let activeSession = session ?? defaultSession()
         defer { if ownsSession { activeSession.finishTasksAndInvalidate() } }
 
         for ref in refs {
             for filename in filenames {
-                guard let url = URL(string: "https://codeberg.org/\(owner)/\(name)/raw/branch/\(ref)/\(filename)"),
-                      OctoIsolation.isAllowedHTTPSDownload(url)
-                else { continue }
+                var url = root
+                url.append(component: owner)
+                url.append(component: name)
+                url.append(component: "raw")
+                url.append(component: "branch")
+                for segment in ref.split(separator: "/") {
+                    url.append(component: String(segment))
+                }
+                url.append(component: filename)
+                guard OctoIsolation.isAllowedHTTPSDownload(url) else { continue }
                 if let fetched = try await fetchRaw(url: url, filename: filename, session: activeSession) {
                     return fetched
                 }

@@ -219,7 +219,7 @@ public enum PEInspector {
     ) -> Int? {
         guard let named = u16(bytes, at: tableOff + 12),
               let idCount = u16(bytes, at: tableOff + 14),
-              named + idCount > 0
+              Int(named) + Int(idCount) > 0
         else { return nil }
         guard let data = u32(bytes, at: tableOff + 20) else { return nil }
         let target = baseOff + Int(data & 0x7FFF_FFFF)

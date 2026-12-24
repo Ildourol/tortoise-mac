@@ -337,6 +337,33 @@ public enum ZipInstaller {
             throw ZipError.extractionFailed(errText.trimmingCharacters(in: .whitespacesAndNewlines))
         }
 
+        // Verify extracted staging tree contains no symlinks or special files and stays within size limits.
+        var stack: [URL] = [staging]
+        var extractedBytes: Int64 = 0
+        while let dir = stack.popLast() {
+            let children = try fm.contentsOfDirectory(atPath: dir.path(percentEncoded: false))
+            for name in children {
+                let childURL = dir.appending(path: name)
+                guard let info = SafeFileInfo(lstatAt: childURL) else {
+                    throw ZipError.specialFileNotAllowed(name)
+                }
+                if info.isSymlink {
+                    throw ZipError.symlinkEntryNotAllowed(name)
+                }
+                if info.isDirectory {
+                    stack.append(childURL)
+                } else if info.isRegularFile {
+                    let (nextBytes, overflow) = extractedBytes.addingReportingOverflow(info.size)
+                    if overflow || nextBytes > limits.maxTotalUncompressedBytes {
+                        throw ZipError.exceedsTotalSizeLimit(overflow ? Int64.max : nextBytes)
+                    }
+                    extractedBytes = nextBytes
+                } else {
+                    throw ZipError.specialFileNotAllowed(name)
+                }
+            }
+        }
+
         // Determine whether extracted root is wrapped in a single folder containing WoW.exe.
         var extractedRoot = staging
         if let wrapper = report.strippedWrapperFolder {

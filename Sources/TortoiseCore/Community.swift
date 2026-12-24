@@ -21,7 +21,12 @@ public struct StarterAddon: Sendable {
 
     public static func match(_ url: String, branch: String?) -> Self? {
         guard branch?.isEmpty != false else { return nil }
-        return all.first { url == $0.address || url == $0.address + ".git" }
+        var normalized = url.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        while normalized.hasSuffix("/") { normalized.removeLast() }
+        return all.first {
+            let addr = $0.address.lowercased()
+            return normalized == addr || normalized == addr + ".git"
+        }
     }
 
     public func install(in root: URL) async throws {
@@ -103,9 +108,16 @@ public struct CommunityMod: Identifiable, Sendable {
         return list
     }
 
+    static func normalizedModName(_ entry: String) -> String {
+        let withoutComment = entry.split(maxSplits: 1, omittingEmptySubsequences: false) { $0 == "#" || $0 == ";" }
+            .first.map(String.init) ?? entry
+        let key = DllsTxt.key(for: withoutComment)
+        let base = key.split(separator: "/").last.map(String.init) ?? ""
+        return base.hasSuffix(".dll") ? String(base.dropLast(4)) : base
+    }
+
     private func matches(_ entry: String) -> Bool {
-        let key = DllsTxt.key(for: entry)
-        return key == filename.lowercased() || key == "./" + filename.lowercased()
+        Self.normalizedModName(entry) == name.lowercased()
     }
 
     public func active(in root: URL) throws -> Bool {
@@ -118,10 +130,11 @@ public struct CommunityMod: Identifiable, Sendable {
         document.lines.removeAll(where: matches)
         if enabled {
             guard state(in: root) == .current else { throw CommunityError.integrity }
-            if name == "nampower", document.activeEntries.contains(where: { DllsTxt.key(for: $0).hasSuffix("libsiliconpatch.dll") }) {
+            if name == "nampower",
+               document.activeEntries.contains(where: { Self.normalizedModName($0) == "libsiliconpatch" }) {
                 throw CommunityError.conflict
             }
-            let index = name == "lexara112" ? nil : document.lines.firstIndex { DllsTxt.key(for: $0).hasSuffix("lexara112.dll") }
+            let index = name == "lexara112" ? nil : document.lines.firstIndex { Self.normalizedModName($0) == "lexara112" }
             document.lines.insert(filename, at: index ?? document.lines.endIndex)
         }
         guard original != document.encode() else { return }
@@ -162,7 +175,13 @@ public struct CommunityMod: Identifiable, Sendable {
         case .previous:
             let old = try backup(in: root)
             try FileManager.default.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if !canRestore(in: root) { try FileManager.default.copyItem(at: destination, to: old) }
+            if !canRestore(in: root) {
+                let backupStaging = old.deletingLastPathComponent()
+                    .appending(path: ".\(filename).previous.\(UUID().uuidString)", directoryHint: .notDirectory)
+                defer { try? FileManager.default.removeItem(at: backupStaging) }
+                try FileManager.default.copyItem(at: destination, to: backupStaging)
+                try SafeFS.atomicReplace(from: backupStaging, to: old)
+            }
             try SafeFS.atomicReplace(from: file, to: destination)
         default: throw CommunityError.occupied
         }

@@ -152,10 +152,16 @@ public struct FavoriteAddon: Sendable, Codable, Identifiable, Equatable {
         let rawGit = Self.nonEmpty(try? c.decodeIfPresent(String.self, forKey: .git))
         let safeGit: String?
         if let rawGit,
+           !rawGit.hasPrefix("-"),
            !Self.hasControlCharacters(rawGit),
            !Self.hasEmbeddedAuthorityCredentials(rawGit),
-           URL(string: rawGit)?.user == nil,
-           URL(string: rawGit)?.password == nil {
+           rawGit.lowercased().hasPrefix("https://"),
+           let url = URL(string: rawGit),
+           url.scheme?.lowercased() == "https",
+           url.user == nil,
+           url.password == nil,
+           let host = url.host(), !host.isEmpty,
+           !OctoIsolation.isBlockedGameURL(url) {
             safeGit = rawGit
         } else {
             safeGit = nil

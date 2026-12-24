@@ -155,6 +155,8 @@ final class LauncherModel {
 
     private var started = false
     private var watchTask: Task<Void, Never>?
+    private var catalogRefreshTask: Task<Void, Never>?
+    private var runtimeProgressGeneration: UInt64 = 0
 
     var mainDisplay: DisplayInfo? {
         guard let screen = NSScreen.screens.first else { return nil }
@@ -200,6 +202,9 @@ final class LauncherModel {
         await loadAddons()
         reloadPatches()
         refreshDiagnostics()
+        if checkLauncherUpdates && !releaseFeedURLString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Task { await checkForLauncherUpdate() }
+        }
         let running = await GameLauncher.runtimesRunning(paths: paths)
         if !running.isEmpty {
             gameIsRunning = true
@@ -221,7 +226,7 @@ final class LauncherModel {
     // MARK: - Client Management
 
     func chooseClientFolder(_ url: URL) async {
-        guard !addonBusy, activity == .idle else { return }
+        guard !addonBusy, !patchBusy, activity == .idle else { return }
         clientFolder = url.standardizedFileURL
         errorMessage = nil
         notice = nil
@@ -238,6 +243,15 @@ final class LauncherModel {
             health = .noFolder
             return
         }
+        if activity == .playing {
+            let expected = selectedServer
+            let audit = await Task.detached {
+                try? RealmlistManager.audit(in: folder, expectedProfile: expected)
+            }.value
+            realmlistAudit = audit
+            return
+        }
+        guard activity == .idle else { return }
         activity = .inspecting
         let expected = selectedServer
         let outcome = await Task.detached { () -> (ClientInspectionReport?, RealmlistManager.AuditReport?, String?) in
@@ -249,7 +263,9 @@ final class LauncherModel {
                 return (nil, nil, error.localizedDescription)
             }
         }.value
-        activity = .idle
+        if activity == .inspecting {
+            activity = .idle
+        }
         if let report = outcome.0 {
             inspection = report
             realmlistAudit = outcome.1
@@ -263,7 +279,7 @@ final class LauncherModel {
     }
 
     func importInPlace() async {
-        guard let folder = clientFolder else { return }
+        guard activity == .idle, !gameIsRunning, !addonBusy, !patchBusy, let folder = clientFolder else { return }
         activity = .importing("Registering client in place…")
         errorMessage = nil
         do {
@@ -276,15 +292,16 @@ final class LauncherModel {
                 revealURL: result.clientRoot,
                 isError: false
             )
+            activity = .idle
             await refreshClientStatus()
         } catch {
             errorMessage = error.localizedDescription
+            activity = .idle
         }
-        activity = .idle
     }
 
     func copyClient(to destination: URL) async {
-        guard let source = clientFolder else { return }
+        guard activity == .idle, !gameIsRunning, !addonBusy, !patchBusy, let source = clientFolder else { return }
         activity = .importing("Copying client…")
         errorMessage = nil
         do {
@@ -298,14 +315,19 @@ final class LauncherModel {
                 revealURL: result.clientRoot,
                 isError: false
             )
+            activity = .idle
             await refreshClientStatus()
+            await loadAddons()
+            reloadPatches()
+            refreshDiagnostics()
         } catch {
             errorMessage = error.localizedDescription
+            activity = .idle
         }
-        activity = .idle
     }
 
     func installFromZip(archive: URL, destination: URL) async {
+        guard activity == .idle, !gameIsRunning, !addonBusy, !patchBusy else { return }
         activity = .importing("Validating & extracting ZIP…")
         errorMessage = nil
         do {
@@ -319,15 +341,19 @@ final class LauncherModel {
                 revealURL: result.clientRoot,
                 isError: false
             )
+            activity = .idle
             await refreshClientStatus()
+            await loadAddons()
+            reloadPatches()
+            refreshDiagnostics()
         } catch {
             errorMessage = error.localizedDescription
+            activity = .idle
         }
-        activity = .idle
     }
 
     func verifyClientIntegrity() async {
-        guard let folder = clientFolder else { return }
+        guard activity == .idle, !gameIsRunning, !addonBusy, !patchBusy, let folder = clientFolder else { return }
         activity = .verifying
         errorMessage = nil
         do {
@@ -348,6 +374,9 @@ final class LauncherModel {
     }
 
     func uninstallLauncherData(keepServers: Bool) async {
+        guard activity == .idle, !gameIsRunning, !addonBusy, !patchBusy else { return }
+        activity = .preparing("Removing launcher data…")
+        defer { activity = .idle }
         let folder = clientFolder
         let paths = self.paths
         do {
@@ -365,8 +394,14 @@ final class LauncherModel {
                 revealURL: folder,
                 isError: false
             )
+            activity = .idle
+            loadServers()
+            loadAddonRepos()
             refreshRuntimeStatus()
             await refreshClientStatus()
+            await loadAddons()
+            reloadPatches()
+            refreshDiagnostics()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -404,6 +439,9 @@ final class LauncherModel {
         servers = next
         if selectedServerID == id {
             selectedServerID = servers.first?.id
+        }
+        if let folder = clientFolder {
+            realmlistAudit = try? RealmlistManager.audit(in: folder, expectedProfile: selectedServer)
         }
     }
 
@@ -486,10 +524,16 @@ final class LauncherModel {
                 throw RuntimeError.toolFailed("Graphics", "A Metal device is required.")
             }
             activity = .preparing(installer.fexInstalled ? "Verifying FEX…" : "Downloading FEX…")
+            runtimeProgressGeneration &+= 1
+            let progressGeneration = runtimeProgressGeneration
             do {
                 try await installer.installFEX { [weak self] progress in
-                    Task { @MainActor in self?.runtimeProgress = progress }
+                    Task { @MainActor [weak self] in
+                        guard let self, self.runtimeProgressGeneration == progressGeneration else { return }
+                        self.runtimeProgress = progress
+                    }
                 }
+                runtimeProgressGeneration &+= 1
                 runtimeProgress = nil
                 refreshRuntimeStatus()
             }
@@ -498,6 +542,7 @@ final class LauncherModel {
             if !launcher.prefixReady {
                 activity = .preparing("Creating Wine prefix (first start only)…")
                 try await launcher.ensurePrefix()
+                runtimeProgress = nil
             }
 
             activity = .preparing("Preparing clean client…")
@@ -558,6 +603,7 @@ final class LauncherModel {
                 refreshDiagnostics()
             }
         } catch {
+            runtimeProgressGeneration &+= 1
             runtimeProgress = nil
             errorMessage = error.localizedDescription
             activity = .idle
@@ -572,6 +618,8 @@ final class LauncherModel {
     }
 
     func quitGameAndWait() async {
+        watchTask?.cancel()
+        watchTask = nil
         quitRequested = true
         await GameLauncher(paths: paths, runtime: runtime).stopGame()
         await waitUntilWineStops()
@@ -590,8 +638,12 @@ final class LauncherModel {
 
     private func waitUntilWineStops() async {
         var quiet = 0
-        while quiet < 2 {
-            try? await Task.sleep(for: .seconds(2))
+        while quiet < 2 && !Task.isCancelled {
+            do {
+                try await Task.sleep(for: .seconds(2))
+            } catch {
+                break
+            }
             let running = await GameLauncher.runtimesRunning(paths: paths)
             quiet = running.isEmpty ? (quiet + 1) : 0
         }
@@ -613,12 +665,21 @@ final class LauncherModel {
         await refreshAddonCatalogs()
     }
 
+    func scheduleCatalogRefresh() {
+        catalogRefreshTask?.cancel()
+        catalogRefreshTask = Task {
+            let store = addonRepoStore
+            let result = await store.fetchAllCatalogs()
+            guard !Task.isCancelled else { return }
+            let custom = Set(result.addons.map(\.id))
+            catalogAddons = result.addons + StarterAddon.all.map(\.entry).filter { !custom.contains($0.id) }
+            addonRepoErrors = result.errorsByRepoID
+        }
+    }
+
     func refreshAddonCatalogs() async {
-        let store = addonRepoStore
-        let result = await store.fetchAllCatalogs()
-        let custom = Set(result.addons.map(\.id))
-        catalogAddons = result.addons + StarterAddon.all.map(\.entry).filter { !custom.contains($0.id) }
-        addonRepoErrors = result.errorsByRepoID
+        scheduleCatalogRefresh()
+        await catalogRefreshTask?.value
     }
 
     func addAddonRepo(name: String, url: URL) {
@@ -627,7 +688,7 @@ final class LauncherModel {
             let cfg = try AddonRepositoryConfig(name: name, url: url)
             try addonRepoStore.add(cfg)
             loadAddonRepos()
-            Task { await refreshAddonCatalogs() }
+            scheduleCatalogRefresh()
         } catch {
             addonError = error.localizedDescription
         }
@@ -636,13 +697,13 @@ final class LauncherModel {
     func removeAddonRepo(id: String) {
         do { try addonRepoStore.remove(id: id) } catch { addonError = error.localizedDescription; return }
         loadAddonRepos()
-        Task { await refreshAddonCatalogs() }
+        scheduleCatalogRefresh()
     }
 
     func toggleAddonRepo(id: String, enabled: Bool) {
         do { try addonRepoStore.setEnabled(id: id, isEnabled: enabled) } catch { addonError = error.localizedDescription; return }
         loadAddonRepos()
-        Task { await refreshAddonCatalogs() }
+        scheduleCatalogRefresh()
     }
 
     func installAddon(gitURL: String, branch: String? = nil, name: String? = nil) async {
@@ -713,6 +774,39 @@ final class LauncherModel {
         addonBusy = false
     }
 
+    func updateAllAddons(_ addons: [InstalledAddon]) async {
+        guard !addonBusy, !gameIsRunning, activity == .idle, !patchBusy, let folder = clientFolder else {
+            addonError = "Wait for the game or current operation to finish."
+            return
+        }
+        let targets = addons.filter { addonUpdates.contains($0.id) }
+        guard !targets.isEmpty else { return }
+        addonBusy = true
+        addonMessage = nil
+        addonError = nil
+        var updatedCount = 0
+        var editedCount = 0
+        var failures: [String] = []
+        for addon in targets {
+            do {
+                let report = try await Addons.update(addon, in: folder)
+                addonUpdates.remove(addon.id)
+                updatedCount += 1
+                editedCount += report.edited.count
+            } catch {
+                failures.append("\(addon.folder): \(error.localizedDescription)")
+            }
+        }
+        installedAddons = Addons.installed(in: folder)
+        if !failures.isEmpty {
+            addonError = failures.joined(separator: "\n")
+        }
+        var msg = "Updated \(updatedCount) of \(targets.count) addon(s)."
+        if editedCount > 0 { msg += " Moved \(editedCount) edited file(s) to Trash." }
+        addonMessage = msg
+        addonBusy = false
+    }
+
     func removeAddon(_ addon: InstalledAddon, removeSettings: Bool) {
         guard !addonBusy, !gameIsRunning, activity == .idle, !patchBusy, let folder = clientFolder else {
             addonError = "Wait for the game or current operation to finish."
@@ -749,7 +843,7 @@ final class LauncherModel {
     }
 
     func importPatch(from sourceURL: URL, filename: String, title: String, description: String, version: String) {
-        guard let folder = clientFolder else { return }
+        guard activity == .idle, !gameIsRunning, !addonBusy, !patchBusy, let folder = clientFolder else { return }
         patchBusy = true
         patchError = nil
         do {
@@ -770,7 +864,7 @@ final class LauncherModel {
     }
 
     func setPatchEnabled(_ enabled: Bool, filename: String) {
-        guard let folder = clientFolder else { return }
+        guard activity == .idle, !gameIsRunning, !addonBusy, !patchBusy, let folder = clientFolder else { return }
         patchError = nil
         do {
             try PatchManager.setEnabled(enabled, filename: filename, in: folder)
@@ -781,7 +875,7 @@ final class LauncherModel {
     }
 
     func removePatch(filename: String) {
-        guard let folder = clientFolder else { return }
+        guard activity == .idle, !gameIsRunning, !addonBusy, !patchBusy, let folder = clientFolder else { return }
         patchError = nil
         do {
             let backup = try PatchManager.remove(filename: filename, in: folder)
@@ -793,7 +887,7 @@ final class LauncherModel {
     }
 
     func rollbackPatch(backupID: String) {
-        guard let folder = clientFolder else { return }
+        guard activity == .idle, !gameIsRunning, !addonBusy, !patchBusy, let folder = clientFolder else { return }
         patchError = nil
         do {
             let rec = try PatchManager.rollback(backupID: backupID, in: folder)

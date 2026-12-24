@@ -478,7 +478,8 @@ public enum Addons {
     }
 
     /// Clones `url` into `.tortoise/incoming`, then moves it to `Interface/AddOns/<name>`, where
-    /// `<name>` comes from the repository's `.toc`. An addon already there goes to the Trash.
+    /// `<name>` comes from the repository's `.toc`. Throws `CommunityError.occupied` if an addon
+    /// already exists at the destination.
     @discardableResult
     public static func install(
         gitURL url: String,
@@ -594,7 +595,7 @@ public enum Addons {
         var result = AddonUpdate()
         let changes = LocalChanges(of: old)
         var kept = changes?.edited ?? []
-        let added = changes?.added ?? LocalChanges.files(in: old).map(\.path).sorted()
+        let added = changes?.added ?? []
 
         for path in added {
             let sourceFile = try SafeFS.containedURL(for: path, in: old, allowStateDirectory: false)

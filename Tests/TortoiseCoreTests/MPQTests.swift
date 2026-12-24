@@ -123,6 +123,7 @@ struct MPQTests {
 
     @Test func readsStoredFilesAndHandlesCaseAndSlashes() throws {
         let dir = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appending(path: "stored.MPQ")
         let mpq = Self.makeMPQ([
             ("Fonts\\FRIZQT__.TTF", sampleText, false),
@@ -144,6 +145,7 @@ struct MPQTests {
     #if canImport(Compression)
     @Test func readsZlibCompressedFiles() throws {
         let dir = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appending(path: "compressed.MPQ")
         let mpq = Self.makeMPQ([("Fonts\\FRIZQT__.TTF", sampleText, true)])
         try mpq.write(to: url, options: .atomic)
@@ -155,6 +157,7 @@ struct MPQTests {
 
     @Test func findsHeaderAt512ByteBoundaryAfterPadding() throws {
         let dir = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appending(path: "padded.MPQ")
         let mpq = Self.makeMPQ([("a.txt", sampleText, false)], prefix: 1024, sectorShift: 1)
         try mpq.write(to: url, options: .atomic)
@@ -167,6 +170,7 @@ struct MPQTests {
 
     @Test func rejectsNonMPQData() throws {
         let dir = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appending(path: "junk.MPQ")
         try Data(repeating: 7, count: 4096).write(to: url)
 
@@ -177,6 +181,7 @@ struct MPQTests {
 
     @Test func rejectsSymlinkedArchive() throws {
         let dir = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
         let realURL = dir.appending(path: "real.MPQ")
         let linkURL = dir.appending(path: "link.MPQ")
         try Self.makeMPQ([("a.txt", Data("ok".utf8), false)]).write(to: realURL)
@@ -190,6 +195,7 @@ struct MPQTests {
 
     @Test func rejectsInvalidSectorShift() throws {
         let dir = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appending(path: "bad-shift.MPQ")
         let mpq = Self.makeMPQ([("a.txt", Data("ok".utf8), false)], sectorShift: 99)
         try mpq.write(to: url)
@@ -201,6 +207,7 @@ struct MPQTests {
 
     @Test func rejectsOutOfBoundsTableOffsets() throws {
         let dir = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appending(path: "oob-table.MPQ")
         var mpq = Self.makeMPQ([("a.txt", Data("ok".utf8), false)])
         // Overwrite hashOffset (at byte 16) with a value beyond archiveSize.
@@ -215,6 +222,7 @@ struct MPQTests {
 
     @Test func rejectsOversizedFileSizeDoS() throws {
         let dir = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appending(path: "dos.MPQ")
         let mpq = Self.makeMPQ([("big.bin", Data("payload".utf8), false)])
         try mpq.write(to: url)
@@ -228,6 +236,7 @@ struct MPQTests {
 
     @Test func validatesMPQMagic() throws {
         let dir = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
         let v1 = dir.appending(path: "v1.MPQ")
         let userData = dir.appending(path: "userdata.MPQ")
         let junk = dir.appending(path: "junk.MPQ")
@@ -247,7 +256,12 @@ struct MPQTests {
 
     @Test func extractsAndCachesFrizQuadrataLocally() throws {
         let clientRoot = try TestSupport.makeTempDirectory(prefix: "tortoise-client")
-        let paths = LauncherPaths(root: try TestSupport.makeTempDirectory(prefix: "tortoise-home"))
+        let homeRoot = try TestSupport.makeTempDirectory(prefix: "tortoise-home")
+        defer {
+            try? FileManager.default.removeItem(at: clientRoot)
+            try? FileManager.default.removeItem(at: homeRoot)
+        }
+        let paths = LauncherPaths(root: homeRoot)
         let font = Data([0x00, 0x01, 0x00, 0x00]) + sampleText
         _ = try TestSupport.writeFile(
             "Data/FONTS.mpq",
@@ -270,7 +284,12 @@ struct MPQTests {
 
     @Test func returnsNilWhenFontsMPQIsAbsent() throws {
         let clientRoot = try TestSupport.makeTempDirectory(prefix: "tortoise-empty-client")
-        let paths = LauncherPaths(root: try TestSupport.makeTempDirectory(prefix: "tortoise-home"))
+        let homeRoot = try TestSupport.makeTempDirectory(prefix: "tortoise-home")
+        defer {
+            try? FileManager.default.removeItem(at: clientRoot)
+            try? FileManager.default.removeItem(at: homeRoot)
+        }
+        let paths = LauncherPaths(root: homeRoot)
         try FileManager.default.createDirectory(at: clientRoot.appending(path: "Data"), withIntermediateDirectories: true)
 
         let extracted = try GameFonts.extractFrizQuadrata(fromClientRoot: clientRoot, paths: paths)
@@ -280,7 +299,12 @@ struct MPQTests {
 
     @Test func rejectsNonTTFBytesInFontsMPQ() throws {
         let clientRoot = try TestSupport.makeTempDirectory(prefix: "tortoise-bad-font")
-        let paths = LauncherPaths(root: try TestSupport.makeTempDirectory(prefix: "tortoise-home"))
+        let homeRoot = try TestSupport.makeTempDirectory(prefix: "tortoise-home")
+        defer {
+            try? FileManager.default.removeItem(at: clientRoot)
+            try? FileManager.default.removeItem(at: homeRoot)
+        }
+        let paths = LauncherPaths(root: homeRoot)
         _ = try TestSupport.writeFile(
             "Data/fonts.MPQ",
             content: Self.makeMPQ([(GameFonts.pathInArchive, sampleText, false)]),

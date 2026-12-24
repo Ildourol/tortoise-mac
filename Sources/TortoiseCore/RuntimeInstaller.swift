@@ -323,8 +323,8 @@ public struct RuntimeInstaller: Sendable {
         else {
             throw RuntimeError.toolFailed("Unpacking Wine runtime", "unexpected archive layout")
         }
+        try Data(wineRuntime.sha256.utf8).write(to: unpacked.appending(path: ".sha256"), options: .atomic)
         try replaceDirectoryAtomically(from: unpacked, to: wineDirectory)
-        try Data(wineRuntime.sha256.utf8).write(to: wineMarker, options: .atomic)
         try? FileManager.default.removeItem(at: archive)
     }
 
@@ -448,31 +448,33 @@ public struct RuntimeInstaller: Sendable {
 
     private func replaceDirectoryAtomically(from source: URL, to destination: URL) throws {
         let fm = FileManager.default
+        let destinationExists = SafeFileInfo(lstatAt: destination) != nil
         #if os(macOS)
-        if fm.fileExists(atPath: destination.path(percentEncoded: false)) {
-            let result = source.withUnsafeFileSystemRepresentation { src in
-                destination.withUnsafeFileSystemRepresentation { dst -> Int32 in
-                    guard let src, let dst else { return -1 }
-                    return renamex_np(src, dst, UInt32(RENAME_SWAP))
+        if destinationExists {
+            let result: Int32 = source.withUnsafeFileSystemRepresentation { src in
+                guard let src else { return -1 }
+                return destination.withUnsafeFileSystemRepresentation { dst in
+                    guard let dst else { return -1 }
+                    return renamex_np(src, dst, UInt32(RENAME_SWAP)) == 0 ? 0 : errno
                 }
             }
-            guard result == 0 else { throw SafeFSError.replaceFailed(errno) }
+            if result == -1 { throw SafeFSError.invalidFileSystemPath }
+            if result != 0 { throw SafeFSError.replaceFailed(result) }
             return // Caller removes the old directory with its staging area.
         }
         #endif
         let backup = destination.deletingLastPathComponent()
             .appending(path: ".\(destination.lastPathComponent).old-\(UUID().uuidString)", directoryHint: .isDirectory)
-        let hadExisting = fm.fileExists(atPath: destination.path(percentEncoded: false))
-        if hadExisting {
+        if destinationExists {
             try fm.moveItem(at: destination, to: backup)
         }
         do {
             try fm.moveItem(at: source, to: destination)
-            if hadExisting {
+            if destinationExists {
                 try? fm.removeItem(at: backup)
             }
         } catch {
-            if hadExisting, !fm.fileExists(atPath: destination.path(percentEncoded: false)) {
+            if destinationExists, SafeFileInfo(lstatAt: destination) == nil {
                 try? fm.moveItem(at: backup, to: destination)
             }
             throw error

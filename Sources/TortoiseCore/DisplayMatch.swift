@@ -176,12 +176,20 @@ public extension GameLauncher {
         var changes: [String] = []
         if retinaModeInPrefix() != plan.retina {
             let value = plan.retina ? "y" : "n"
-            _ = try await ToolRunner.run(
+            let env = baseEnvironment()
+            let regResult = try await ToolRunner.run(
                 wineLoader,
                 ["reg", "add", #"HKCU\Software\Wine\Mac Driver"#, "/v", "RetinaMode", "/t", "REG_SZ", "/d", value, "/f"],
-                environment: baseEnvironment(),
+                environment: env,
                 timeout: .seconds(60)
             )
+            guard regResult.succeeded else {
+                throw RuntimeError.toolFailed("Setting Retina mode", regResult.output)
+            }
+            let drained = try await ToolRunner.run(wineServer, ["-w"], environment: env, timeout: .seconds(60))
+            guard drained.succeeded else {
+                throw RuntimeError.toolFailed("Flushing Wine registry", drained.output)
+            }
             changes.append("Retina mode \(plan.retina ? "on" : "off")")
         }
         if !plan.config.isEmpty {
@@ -209,7 +217,9 @@ public extension GameLauncher {
         for line in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             let trimmed = line.hasSuffix("\r") ? line.dropLast() : line
             if trimmed.hasPrefix("[") {
-                inMacDriver = trimmed.lowercased().hasPrefix(#"[software\\wine\\mac driver]"#)
+                let lower = trimmed.lowercased()
+                inMacDriver = lower == #"[software\\wine\\mac driver]"#
+                    || lower.hasPrefix(#"[software\\wine\\mac driver] "#)
             } else if inMacDriver, trimmed.lowercased().hasPrefix(#""retinamode"="#) {
                 return trimmed.lowercased().contains(#"="y""#)
             }

@@ -57,14 +57,23 @@ struct SafeFSAndIsolationTests {
         let blocked = [
             "https://dl.octowow.st/download/client.torrent",
             "https://play.octowow.st/",
+            "https://play.octowow.st./",
+            "https://dl.octowow.st./download/client.torrent",
             "https://octowow.st/forum/octonews.php",
             "https://gitlab.com/api/v4/projects/noinstances%2Foctomac/releases/permalink/latest",
             "http://example.com/file.zip",
+            "https://user:pass@example.com/file.zip",
+            "https:///file.zip",
         ]
         for raw in blocked {
             let url = URL(string: raw)!
             #expect(!OctoIsolation.isAllowedHTTPSDownload(url))
         }
+        #expect(OctoIsolation.isBlockedGameHost("play.octowow.st."))
+        #expect(OctoIsolation.isBlockedGameHost("dl.octowow.st.."))
+        #expect(!OctoIsolation.isBlockedGameHost("."))
+        #expect(OctoIsolation.isLocalOrPrivateHost("localhost."))
+        #expect(!OctoIsolation.isLocalOrPrivateHost("."))
         #expect(OctoIsolation.isAllowedHTTPSDownload(URL(string: "https://example.com/release.zip")!))
     }
 
@@ -74,12 +83,18 @@ struct SafeFSAndIsolationTests {
         let remote = URL(string: "http://example.com/status")!
         let remoteHTTPS = URL(string: "https://example.com/status")!
         let octo = URL(string: "https://octowow.st/status")!
+        let octoDot = URL(string: "https://play.octowow.st./status")!
+        let creds = URL(string: "https://user:pass@example.com/status")!
+        let emptyHost = URL(string: "https:///status")!
 
         #expect(!OctoIsolation.isAllowedStatusEndpoint(lan, allowInsecureLocal: false))
         #expect(OctoIsolation.isAllowedStatusEndpoint(lan, allowInsecureLocal: true))
         #expect(!OctoIsolation.isAllowedStatusEndpoint(remote, allowInsecureLocal: true))
         #expect(OctoIsolation.isAllowedStatusEndpoint(remoteHTTPS, allowInsecureLocal: false))
         #expect(!OctoIsolation.isAllowedStatusEndpoint(octo, allowInsecureLocal: true))
+        #expect(!OctoIsolation.isAllowedStatusEndpoint(octoDot, allowInsecureLocal: true))
+        #expect(!OctoIsolation.isAllowedStatusEndpoint(creds, allowInsecureLocal: true))
+        #expect(!OctoIsolation.isAllowedStatusEndpoint(emptyHost, allowInsecureLocal: true))
     }
 
     @Test("LogRedactor strips IPs, usernames, account names, emails, and tokens")

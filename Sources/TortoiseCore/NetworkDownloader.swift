@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Foundation
 
 /// Network errors for Tortoise runtime downloads and optional feeds (zero OctoWoW branding).
@@ -254,7 +258,7 @@ private final class StreamingDelegate: NSObject, URLSessionDataDelegate, @unchec
             let start = try startOffset(for: response)
             let descriptor = part.withUnsafeFileSystemRepresentation { path -> Int32 in
                 guard let path else { return -1 }
-                return Darwin.open(path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
+                return open(path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
             }
             guard descriptor >= 0 else { throw SafeFSError.invalidPath(part.lastPathComponent) }
             let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)

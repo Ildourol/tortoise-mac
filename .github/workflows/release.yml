@@ -23,7 +23,7 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   build-dmg:

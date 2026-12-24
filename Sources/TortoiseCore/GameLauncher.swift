@@ -318,19 +318,30 @@ public struct GameLauncher: Sendable {
 
         // Only explicit DXVK selection can add a DLL to the client.
         if runtime == .fex {
-            if options.renderer == .dxvk && !dryRun {
+            if options.renderer == .dxvk {
                 let target = try SafeFS.containedURL(for: "d3d9.dll", in: root)
-                if SafeFileInfo(lstatAt: target) == nil {
-                    let source = try SafeFS.containedURL(for: "dxvk32.dll", in: wineDirectory)
+                let source = try SafeFS.containedURL(for: "dxvk32.dll", in: wineDirectory)
+                if let targetInfo = SafeFileInfo(lstatAt: target) {
+                    guard targetInfo.isRegularFile,
+                          targetInfo.size == 20_064_716,
+                          try SafeFS.sha256(ofFileAt: target) == RuntimeInstaller.dxvkHash else {
+                        throw RuntimeError.toolFailed("DXVK", "Existing d3d9.dll left untouched. Select Metal in Display.")
+                    }
+                } else if !dryRun || SafeFileInfo(lstatAt: source) != nil {
+                    guard SafeFileInfo(lstatAt: source)?.isRegularFile == true else {
+                        throw RuntimeError.checksumMismatch("DXVK 3.1.1")
+                    }
                     let data = try Data(contentsOf: source)
                     guard data.count == 20_064_716, SHA256.hash(data: data).hexString == RuntimeInstaller.dxvkHash else {
                         throw RuntimeError.checksumMismatch("DXVK 3.1.1")
                     }
-                    try data.write(to: target, options: .withoutOverwriting)
-                }
-                guard SafeFileInfo(lstatAt: target)?.isRegularFile == true,
-                      try SafeFS.sha256(ofFileAt: target) == RuntimeInstaller.dxvkHash else {
-                    throw RuntimeError.toolFailed("DXVK", "Existing d3d9.dll left untouched. Select Metal in Display.")
+                    if !dryRun {
+                        let staged = target.deletingLastPathComponent()
+                            .appending(path: ".d3d9.dll.\(UUID().uuidString)", directoryHint: .notDirectory)
+                        defer { try? FileManager.default.removeItem(at: staged) }
+                        try data.write(to: staged, options: .atomic)
+                        try SafeFS.atomicReplace(from: staged, to: target)
+                    }
                 }
                 notes.append("DXVK 3.1.1 · KosmicKrisp")
             }
@@ -432,8 +443,9 @@ public struct GameLauncher: Sendable {
             try SafeFS.atomicReplace(from: staged, to: target)
             return true
         }
-        if SafeFileInfo(lstatAt: target)?.isRegularFile == true,
-           (try? SafeFS.sha256(ofFileAt: target, checkCancellation: false)) == KitFile.d9vk.sha256 {
+        if let info = SafeFileInfo(lstatAt: target), info.isRegularFile,
+           let hash = try? SafeFS.sha256(ofFileAt: target, checkCancellation: false),
+           hash == KitFile.d9vk.sha256 || (info.size == 20_064_716 && hash == RuntimeInstaller.dxvkHash) {
             try SafeFS.moveToTrash(at: target)
             return true
         }
@@ -516,7 +528,7 @@ public struct GameLauncher: Sendable {
         let frameRateLimit = display.frameRateLimit(onBattery: onBattery)
         switch client.renderer {
         case .dxvk, .automatic:
-            environment["WINEDLLOVERRIDES"] = "d3d9=n,b"
+            environment["WINEDLLOVERRIDES"] = "d3d9=n,b;mshtml=;mscoree="
             environment["VK_DRIVER_FILES"] = wineDirectory
                 .appending(path: "lib/vulkan/icd.d/MoltenVK_icd.json", directoryHint: .notDirectory)
                 .path(percentEncoded: false)
@@ -531,7 +543,7 @@ public struct GameLauncher: Sendable {
             }
             if frameRateLimit > 0 { environment["DXVK_FRAME_RATE"] = "\(frameRateLimit)" }
         case .mtld3d:
-            environment["WINEDLLOVERRIDES"] = "d3d9=b"
+            environment["WINEDLLOVERRIDES"] = "d3d9=b;mshtml=;mscoree="
             environment["MTLD3D_CONFIG"] = "color.space=\(display.colors.mtld3dColorSpace)"
                 + (frameRateLimit > 0 ? ";present.maxFps=\(frameRateLimit)" : "")
         }

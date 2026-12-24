@@ -63,24 +63,49 @@ public enum RealmlistManager {
         return (didRealmlist, didConfig)
     }
 
+    private static func readTextFile(at url: URL) throws -> String? {
+        guard let info = SafeFileInfo(lstatAt: url) else {
+            return nil
+        }
+        if info.isSymlink {
+            throw SafeFSError.symlinkDetected(url.lastPathComponent)
+        }
+        guard info.isRegularFile else {
+            throw SafeFSError.invalidPath(url.lastPathComponent)
+        }
+        let data = try Data(contentsOf: url)
+        if let utf8 = String(data: data, encoding: .utf8) {
+            return utf8
+        }
+        return String(data: data, encoding: .isoLatin1)
+    }
+
+    private static func parseDirective(_ line: String) -> (keyword: String, value: String)? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty || trimmed.hasPrefix("#") || trimmed.hasPrefix(";") { return nil }
+        let parts = trimmed.split(maxSplits: 2, omittingEmptySubsequences: true, whereSeparator: { $0 == " " || $0 == "\t" })
+        guard parts.count == 3, parts[0].caseInsensitiveCompare("set") == .orderedSame else { return nil }
+        let keyword = parts[1].lowercased()
+        guard keyword == "realmlist" || keyword == "patchlist" else { return nil }
+        let value = parts[2].trimmingCharacters(in: .whitespaces)
+        return (keyword, value)
+    }
+
     /// Inspects `realmlist.wtf` and `WTF/Config.wtf` without modifying anything.
     public static func audit(in clientRoot: URL, expectedProfile: ServerProfile? = nil) throws -> AuditReport {
         let realmlistURL = try SafeFS.containedURL(for: "realmlist.wtf", in: clientRoot)
-        let rlText = (SafeFileInfo(lstatAt: realmlistURL)?.isRegularFile == true)
-            ? (try? String(contentsOf: realmlistURL, encoding: .utf8))
-            : nil
+        let rlText = try readTextFile(at: realmlistURL)
 
         var rlValue: String?
         var patchlists: [String] = []
         if let rlText {
             for line in rlText.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if trimmed.isEmpty || trimmed.hasPrefix("#") || trimmed.hasPrefix(";") { continue }
-                let lower = trimmed.lowercased()
-                if lower.hasPrefix("set realmlist ") {
-                    rlValue = String(trimmed.dropFirst("set realmlist ".count)).trimmingCharacters(in: .whitespaces)
-                } else if lower.hasPrefix("set patchlist ") {
-                    patchlists.append(trimmed)
+                if let directive = parseDirective(String(line)) {
+                    if directive.keyword == "realmlist" {
+                        rlValue = directive.value
+                    } else if directive.keyword == "patchlist" {
+                        patchlists.append(line.trimmingCharacters(in: .whitespaces))
+                    }
                 }
             }
         }
@@ -95,7 +120,11 @@ public enum RealmlistManager {
         let matches: Bool?
         if let expectedProfile {
             let target = expectedProfile.formattedAddress.lowercased()
-            matches = (rlValue?.lowercased() == target) && (cfgRealmList?.lowercased() == target) && !hasOcto && patchlists.isEmpty
+            matches = (rlValue?.lowercased() == target)
+                && (cfgRealmList?.lowercased() == target)
+                && !hasOcto
+                && patchlists.isEmpty
+                && (cfgPatchlist?.isEmpty ?? true)
         } else {
             matches = nil
         }
@@ -118,7 +147,7 @@ public enum RealmlistManager {
         let backups = try ensureOriginalBackups(in: clientRoot)
 
         let realmlistURL = try SafeFS.containedURL(for: "realmlist.wtf", in: clientRoot)
-        let existing = (try? String(contentsOf: realmlistURL, encoding: .utf8)) ?? ""
+        let existing = (try readTextFile(at: realmlistURL)) ?? ""
         let newline = existing.contains("\r\n") ? "\r\n" : (existing.isEmpty ? "\r\n" : "\n")
         let hadTrailing = existing.isEmpty || existing.last?.isNewline == true
         var lines: [String] = existing.isEmpty ? [] : existing.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
@@ -128,14 +157,15 @@ public enum RealmlistManager {
         var replaced = false
         var commentedPatchlists: [String] = []
         for i in lines.indices {
-            let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
-            let lower = trimmed.lowercased()
-            if lower.hasPrefix("set realmlist ") {
-                lines[i] = desiredLine
-                replaced = true
-            } else if lower.hasPrefix("set patchlist ") && !profile.setPatchlist {
-                commentedPatchlists.append(trimmed)
-                lines[i] = "; disabled-by-tortoise: \(trimmed)"
+            if let directive = parseDirective(lines[i]) {
+                if directive.keyword == "realmlist" {
+                    lines[i] = desiredLine
+                    replaced = true
+                } else if directive.keyword == "patchlist" && !profile.setPatchlist {
+                    let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
+                    commentedPatchlists.append(trimmed)
+                    lines[i] = "; disabled-by-tortoise: \(trimmed)"
+                }
             }
         }
         if !replaced {

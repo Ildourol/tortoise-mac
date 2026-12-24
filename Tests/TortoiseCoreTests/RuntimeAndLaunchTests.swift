@@ -155,7 +155,7 @@ struct RuntimeAndLaunchTests {
         #expect(cleanBase["DYLD_FALLBACK_LIBRARY_PATH"] != nil)
 
         let mtlPlan = rosetta.plan(for: client, client: PreparedClient(renderer: .mtld3d), x87: .sidecar, metalHUD: true, display: display)
-        #expect(mtlPlan.environment["WINEDLLOVERRIDES"] == "d3d9=b")
+        #expect(mtlPlan.environment["WINEDLLOVERRIDES"] == "d3d9=b;mshtml=;mscoree=")
         #expect(mtlPlan.environment["MTLD3D_CONFIG"] == "color.space=accurate;present.maxFps=60")
         #expect(mtlPlan.environment["MTL_HUD_ENABLED"] == "1")
         #expect(mtlPlan.environment["MTL_HUD_ALIGNMENT"] == "bottomleft")
@@ -163,7 +163,7 @@ struct RuntimeAndLaunchTests {
         #expect(mtlPlan.arguments == ["WoW.exe"])
 
         let dxvkPlan = rosetta.plan(for: client, client: PreparedClient(renderer: .dxvk), x87: .none, metalHUD: false, display: display)
-        #expect(dxvkPlan.environment["WINEDLLOVERRIDES"] == "d3d9=n,b")
+        #expect(dxvkPlan.environment["WINEDLLOVERRIDES"] == "d3d9=n,b;mshtml=;mscoree=")
         #expect(dxvkPlan.environment["DXVK_ASYNC"] == "1")
         #expect(dxvkPlan.environment["DXVK_FRAME_RATE"] == "60")
         #expect(dxvkPlan.environment["VK_DRIVER_FILES"]?.hasSuffix("MoltenVK_icd.json") == true)
@@ -380,13 +380,26 @@ func fexDXVKRefusalAndDryRun() throws {
     try TestSupport.makeSyntheticClient(in: client)
     let launcher = GameLauncher(paths: LauncherPaths(root: home), runtime: .fex)
 
-    // dryRun: true with no d3d9.dll does not require dxvk32.dll or write d3d9.dll
+    // dryRun: true with no d3d9.dll and no dxvk32.dll does not write d3d9.dll
     let dry = try launcher.prepareClient(client, options: LaunchOptions(renderer: .dxvk), dryRun: true)
     #expect(dry.renderer == .dxvk)
     #expect(SafeFileInfo(lstatAt: client.appending(path: "d3d9.dll")) == nil)
 
-    // Existing unrecognized d3d9.dll is never overwritten on dryRun: false
+    // dryRun: true validates dxvk32.dll if present and mutates nothing on mismatch
+    let badDXVK = launcher.wineDirectory.appending(path: "dxvk32.dll")
+    try FileManager.default.createDirectory(at: badDXVK.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("bad-dxvk".utf8).write(to: badDXVK)
+    #expect(throws: RuntimeError.self) {
+        _ = try launcher.prepareClient(client, options: LaunchOptions(renderer: .dxvk), dryRun: true)
+    }
+    #expect(SafeFileInfo(lstatAt: client.appending(path: "d3d9.dll")) == nil)
+    try? FileManager.default.removeItem(at: badDXVK)
+
+    // Existing unrecognized d3d9.dll is never overwritten on dryRun: true or dryRun: false
     let existing = try TestSupport.writeFile("d3d9.dll", content: Data("custom-d3d9".utf8), in: client)
+    #expect(throws: RuntimeError.self) {
+        _ = try launcher.prepareClient(client, options: LaunchOptions(renderer: .dxvk), dryRun: true)
+    }
     #expect(throws: RuntimeError.self) {
         _ = try launcher.prepareClient(client, options: LaunchOptions(renderer: .dxvk), dryRun: false)
     }

@@ -37,7 +37,7 @@ struct SettingsView: View {
                         }
                         Button("Install from ZIP…") { pickZipAndDestination() }
                     }
-                    .disabled(model.activity != .idle)
+                    .disabled(model.activity != .idle || model.gameIsRunning || model.addonBusy || model.patchBusy)
                 } header: {
                     PanelTitle("Client Installation")
                 } footer: {
@@ -98,7 +98,7 @@ struct SettingsView: View {
                     Button("Remove Launcher Data…", role: .destructive) {
                         confirmUninstall = true
                     }
-                    .disabled(model.gameIsRunning || model.activity != .idle)
+                    .disabled(model.gameIsRunning || model.activity != .idle || model.addonBusy || model.patchBusy)
                 } header: {
                     PanelTitle("Uninstall")
                 } footer: {

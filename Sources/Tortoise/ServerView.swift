@@ -7,6 +7,10 @@ struct ServerView: View {
     @State private var editingProfile: ServerProfile?
     @State private var showingAddSheet = false
 
+    private var isMutatingBusy: Bool {
+        model.activity != .idle || model.gameIsRunning || model.addonBusy || model.patchBusy
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             PageHeader("Server") {
@@ -70,6 +74,7 @@ struct ServerView: View {
                                 .foregroundStyle(isSelected ? Theme.good : Theme.textDim)
                         }
                         .buttonStyle(.plain)
+                        .disabled(model.activity != .idle)
                         .accessibilityLabel(isSelected ? "Selected server" : "Select \(profile.name)")
 
                         VStack(alignment: .leading, spacing: 3) {
@@ -104,12 +109,14 @@ struct ServerView: View {
                         Button("Edit") {
                             editingProfile = profile
                         }
+                        .disabled(isMutatingBusy)
                         Button(role: .destructive) {
                             model.deleteServer(id: profile.id)
                         } label: {
                             Image(systemName: "trash")
                         }
                         .buttonStyle(.glassIcon)
+                        .disabled(isMutatingBusy)
                         .help("Delete server profile")
                         .accessibilityLabel("Delete \(profile.name)")
                     }
@@ -169,11 +176,12 @@ struct ServerView: View {
                     Button("Restore Originals") {
                         model.restoreOriginalRealmlist()
                     }
+                    .disabled(isMutatingBusy)
                     Button("Apply to Client") {
                         model.applySelectedServerRealmlist()
                     }
                     .buttonStyle(.glassProminent)
-                    .disabled(model.selectedServer == nil)
+                    .disabled(model.selectedServer == nil || isMutatingBusy)
                 }
             } else {
                 Text("Choose a client folder on the Play page to audit realmlist.wtf and WTF/Config.wtf.")
@@ -205,6 +213,7 @@ private struct ServerEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let existing: ServerProfile?
+    let defaultClientDirectory: URL?
     let onSave: (ServerProfile) throws -> Void
 
     @State private var name: String
@@ -222,6 +231,7 @@ private struct ServerEditorSheet: View {
         onSave: @escaping (ServerProfile) throws -> Void
     ) {
         self.existing = existing
+        self.defaultClientDirectory = defaultClientDirectory
         self.onSave = onSave
         _name = State(initialValue: existing?.name ?? "")
         _host = State(initialValue: existing?.host ?? "")
@@ -229,6 +239,10 @@ private struct ServerEditorSheet: View {
         _clientDirectory = State(initialValue: existing?.clientDirectory ?? defaultClientDirectory)
         _statusEndpointText = State(initialValue: existing?.statusEndpoint?.absoluteString ?? "")
         _allowInsecureLocalStatus = State(initialValue: existing?.allowInsecureLocalStatus ?? false)
+    }
+
+    private var isMutatingBusy: Bool {
+        model.activity != .idle || model.gameIsRunning || model.addonBusy || model.patchBusy
     }
 
     var body: some View {
@@ -309,7 +323,10 @@ private struct ServerEditorSheet: View {
             return
         }
 
-        let targetDir = clientDirectory ?? URL(filePath: ".", directoryHint: .isDirectory)
+        guard let targetDir = clientDirectory ?? defaultClientDirectory else {
+            validationError = "Choose a client directory before saving this server profile."
+            return
+        }
         let profile = ServerProfile(
             id: existing?.id ?? UUID(),
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),

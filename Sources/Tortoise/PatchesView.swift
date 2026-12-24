@@ -17,11 +17,15 @@ struct PatchesView: View {
         model.patches.contains { !$0.isBaseClientProtected }
     }
 
+    private var isPatchActionBlocked: Bool {
+        model.activity != .idle || model.gameIsRunning || model.addonBusy || model.patchBusy
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             PageHeader("Patches") {
                 Button("Add Patch File…") { pickPatchFile() }
-                    .disabled(model.patchBusy || model.clientFolder == nil)
+                    .disabled(isPatchActionBlocked || model.clientFolder == nil)
             }
             Group {
                 if model.clientFolder == nil {
@@ -121,7 +125,7 @@ struct PatchesView: View {
                             Button("Restore") {
                                 model.rollbackPatch(backupID: backup.id)
                             }
-                            .disabled(model.patchBusy)
+                            .disabled(isPatchActionBlocked)
                         }
                     }
                 }
@@ -150,6 +154,10 @@ private struct PatchRow: View {
     @Environment(LauncherModel.self) private var model
     let patch: ManagedPatch
     @Binding var removing: ManagedPatch?
+
+    private var isPatchActionBlocked: Bool {
+        model.activity != .idle || model.gameIsRunning || model.addonBusy || model.patchBusy
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -182,7 +190,7 @@ private struct PatchRow: View {
                 ))
                 .labelsHidden()
                 .toggleStyle(.switch)
-                .disabled(model.patchBusy)
+                .disabled(isPatchActionBlocked)
                 Button {
                     removing = patch
                 } label: {
@@ -190,7 +198,7 @@ private struct PatchRow: View {
                 }
                 .buttonStyle(.borderless)
                 .help("Remove \(patch.filename)")
-                .disabled(model.patchBusy)
+                .disabled(isPatchActionBlocked)
             }
         }
         .padding(.vertical, 2)
@@ -271,7 +279,7 @@ private struct ImportPatchSheet: View {
                 }
                 .buttonStyle(.glassProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(!isValidFilename || model.patchBusy)
+                .disabled(!isValidFilename || model.activity != .idle || model.gameIsRunning || model.addonBusy || model.patchBusy)
             }
         }
         .buttonStyle(.glass)

@@ -600,6 +600,11 @@ public enum PatchManager {
     /// Restores a backed-up managed patch with SHA-256 verification and atomic promotion.
     @discardableResult
     public static func rollback(backupID: String, in clientRoot: URL) throws -> PatchRecord {
+        try performRollback(backupID: backupID, in: clientRoot, skipSpaceCheck: false)
+    }
+
+    @discardableResult
+    private static func performRollback(backupID: String, in clientRoot: URL, skipSpaceCheck: Bool) throws -> PatchRecord {
         guard SafeFS.isSafeComponent(backupID) else {
             throw PatchManagerError.backupNotFound(backupID)
         }
@@ -638,7 +643,9 @@ public enum PatchManager {
 
         let dataDir = dataDirectory(in: clientRoot)
         try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
-        try SafeFS.ensureSpace(forBytes: fileInfo.size, at: dataDir)
+        if !skipSpaceCheck {
+            try SafeFS.ensureSpace(forBytes: fileInfo.size, at: dataDir)
+        }
 
         let stagingDir = incomingPatchesDirectory(in: clientRoot)
         try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
@@ -663,13 +670,10 @@ public enum PatchManager {
             if existing.isBaseClientProtected {
                 throw PatchManagerError.protectedBaseFile(existing.diskFilename)
             }
-            if existing.filename != validFilename {
+            if existing.filename != validFilename || existing.record == nil {
                 throw PatchManagerError.caseInsensitiveCollision(requested: validFilename, existing: existing.diskFilename)
             }
             if existing.diskFilename != targetDiskName {
-                guard existing.record != nil else {
-                    throw PatchManagerError.caseInsensitiveCollision(requested: validFilename, existing: existing.diskFilename)
-                }
                 let existingURL = try SafeFS.containedURL(for: "Data/\(existing.diskFilename)", in: clientRoot)
                 try SafeFS.moveToTrash(at: existingURL)
             }
@@ -919,7 +923,7 @@ public enum PatchManager {
                 try? FileManager.default.removeItem(at: dest)
             }
             for (_, backup) in replacedBackups.reversed() {
-                _ = try? rollback(backupID: backup.id, in: clientRoot)
+                _ = try? performRollback(backupID: backup.id, in: clientRoot, skipSpaceCheck: true)
             }
             try? saveRecords(originalRecords, in: clientRoot)
             throw error

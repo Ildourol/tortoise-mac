@@ -26,6 +26,22 @@ struct ServerAndRealmlistTests {
         let good = ServerProfile(name: "Local", host: "127.0.0.1", authPort: 3724, clientDirectory: root)
         #expect(good.formattedAddress == "127.0.0.1:3724")
         #expect(throws: Never.self) { try good.validate() }
+
+        let ipv6 = ServerProfile(name: "IPv6", host: "::1", clientDirectory: root)
+        #expect(throws: Never.self) { try ipv6.validate() }
+
+        let hostWithPort = ServerProfile(name: "HostPort", host: "play.octowow.st:3724", clientDirectory: root)
+        #expect(throws: ServerProfileError.invalidHost("play.octowow.st:3724")) {
+            try hostWithPort.validate()
+        }
+        let ipv4WithPort = ServerProfile(name: "IPv4Port", host: "127.0.0.1:3724", clientDirectory: root)
+        #expect(throws: ServerProfileError.invalidHost("127.0.0.1:3724")) {
+            try ipv4WithPort.validate()
+        }
+        let untrimmed = ServerProfile(name: "Untrimmed", host: "server.example.invalid\n", clientDirectory: root)
+        #expect(throws: ServerProfileError.invalidHost("server.example.invalid\n")) {
+            try untrimmed.validate()
+        }
     }
 
     @Test("RealmlistManager backs up originals once, updates both files, comments patchlist, and restores exact bytes")
@@ -121,4 +137,44 @@ func configWtfCRLFAndNoOp() throws {
     _ = try TestSupport.writeFile("WTF/Config.wtf", content: Data(noTrailing.utf8), in: root)
     #expect(try ConfigWtf.set("gxWindow", to: "0", in: root))
     #expect(try String(contentsOf: configURL, encoding: .utf8) == "SET gxVSync \"0\"\r\nSET gxWindow \"0\"")
+
+    // UTF-8 BOM on line 1 is recognized, not duplicated, and preserved
+    let withBOM = "\u{FEFF}SET realmList \"old.example.invalid\"\r\nSET gxVSync \"1\"\r\n"
+    _ = try TestSupport.writeFile("WTF/Config.wtf", content: Data(withBOM.utf8), in: root)
+    #expect(ConfigWtf.value(of: "realmList", in: root) == "old.example.invalid")
+    #expect(try ConfigWtf.set("realmList", to: "new.example.invalid", in: root))
+    #expect(try String(contentsOf: configURL, encoding: .utf8) == "\u{FEFF}SET realmList \"new.example.invalid\"\r\nSET gxVSync \"1\"\r\n")
+}
+
+@Test("RealmlistManager handles tab-separated directives, Latin-1 comments, and Config.wtf patchlist in matchesProfile")
+func realmlistTabsLatin1AndPatchlistAudit() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    // Latin-1 bytes (0xE9 = 'é') + tab-separated directives
+    let latin1Prefix = Data("# caf".utf8) + Data([0xE9]) + Data("\r\nset\trealmlist\t  old.example.invalid\r\nSET\tPatchList\tpatch.octowow.st\r\n".utf8)
+    _ = try TestSupport.writeFile("realmlist.wtf", content: latin1Prefix, in: root)
+    _ = try TestSupport.writeFile("WTF/Config.wtf", content: Data("SET realmList \"old.example.invalid\"\r\nSET patchlist \"patch.octowow.st\"\r\n".utf8), in: root)
+
+    let preAudit = try RealmlistManager.audit(in: root)
+    #expect(preAudit.realmlistValue == "old.example.invalid")
+    #expect(preAudit.patchlistDirectives == ["SET\tPatchList\tpatch.octowow.st"])
+    #expect(preAudit.hasOctoOverride)
+
+    let profile = ServerProfile(name: "Custom", host: "custom.example.invalid", clientDirectory: root)
+    let result = try RealmlistManager.apply(profile, to: root)
+    #expect(result.commentedOutPatchlists == ["SET\tPatchList\tpatch.octowow.st"])
+
+    let rlAfter = try String(contentsOf: root.appending(path: "realmlist.wtf"), encoding: .utf8)
+    #expect(rlAfter.contains("# café"))
+    #expect(rlAfter.contains("set realmlist custom.example.invalid"))
+
+    // Config.wtf patchlist still set -> matchesProfile must be false
+    let midAudit = try RealmlistManager.audit(in: root, expectedProfile: profile)
+    #expect(midAudit.matchesProfile == false)
+
+    // Clearing Config.wtf patchlist -> matchesProfile becomes true
+    _ = try ConfigWtf.set("patchlist", to: "", in: root)
+    let cleanAudit = try RealmlistManager.audit(in: root, expectedProfile: profile)
+    #expect(cleanAudit.matchesProfile == true)
 }

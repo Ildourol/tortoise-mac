@@ -48,11 +48,24 @@ public struct ServerProfile: Codable, Sendable, Equatable, Identifiable {
             throw ServerProfileError.emptyName
         }
         let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedHost.isEmpty,
+        guard host == trimmedHost,
+              !trimmedHost.isEmpty,
               !trimmedHost.contains("://"),
               !trimmedHost.contains(where: { $0.isWhitespace || $0.isNewline || $0 == "\"" || $0 == "'" || $0 == ";" || $0 == "/" })
         else {
             throw ServerProfileError.invalidHost(host)
+        }
+        if trimmedHost.contains(":") {
+            let colonCount = trimmedHost.filter { $0 == ":" }.count
+            let isIPv6Chars = trimmedHost.unicodeScalars.allSatisfy { scalar in
+                (scalar.value >= 0x30 && scalar.value <= 0x39)
+                    || (scalar.value >= 0x41 && scalar.value <= 0x46)
+                    || (scalar.value >= 0x61 && scalar.value <= 0x66)
+                    || scalar == ":" || scalar == "." || scalar == "[" || scalar == "]"
+            }
+            guard colonCount >= 2, isIPv6Chars else {
+                throw ServerProfileError.invalidHost(host)
+            }
         }
         if OctoIsolation.isBlockedGameHost(trimmedHost) {
             throw ServerProfileError.blockedOctoHost(trimmedHost)
@@ -98,7 +111,8 @@ public struct ServerProfileStore: Sendable {
             return []
         }
         let data = try Data(contentsOf: fileURL)
-        return try JSONDecoder().decode([ServerProfile].self, from: data)
+        let decoded = try JSONDecoder().decode([ServerProfile].self, from: data)
+        return decoded.filter { (try? $0.validate()) != nil }
     }
 
     public func save(_ profiles: [ServerProfile]) throws {

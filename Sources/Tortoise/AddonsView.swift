@@ -31,9 +31,7 @@ struct AddonsView: View {
                     if !model.addonUpdates.isEmpty {
                         Button("Update All (\(model.addonUpdates.count))") {
                             Task {
-                                for addon in model.installedAddons where model.addonUpdates.contains(addon.id) {
-                                    await model.updateAddon(addon)
-                                }
+                                await model.updateAllAddons(model.installedAddons)
                             }
                         }
                         .buttonStyle(.glassProminent)

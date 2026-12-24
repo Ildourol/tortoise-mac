@@ -535,3 +535,58 @@ func liveCommunity() async throws {
     }
     #expect(DllsTxt.load(from: dir).activeEntries.last == "lexara112.dll")
 }
+
+@Test("CommunityMod normalizes dlls.txt comments, paths, and missing .dll suffix")
+func communityModDllsTxtNormalization() throws {
+    #expect(CommunityMod.normalizedModName("ClassicAPI.dll ; comment") == "classicapi")
+    #expect(CommunityMod.normalizedModName("mods/ClassicAPI # inline") == "classicapi")
+    #expect(CommunityMod.normalizedModName("./mods\\libSiliconPatch.dll") == "libsiliconpatch")
+    #expect(CommunityMod.normalizedModName("; lexara112.dll") == "")
+
+    let dir = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let classicAPI = CommunityMod.all[0]
+    _ = try TestSupport.writeFile(
+        "dlls.txt",
+        content: Data("mods/ClassicAPI # inline comment\r\nother.dll\r\n".utf8),
+        in: dir
+    )
+    #expect(try classicAPI.active(in: dir))
+    try classicAPI.setEnabled(false, in: dir)
+    #expect(try !classicAPI.active(in: dir))
+}
+
+@Test("StarterAddon.match normalizes case and trailing slashes")
+func starterAddonCaseAndSlashNormalization() {
+    let addon = StarterAddon.all[0]
+    let upper = "HTTPS://GitHub.com/SHAGU/\(addon.name.uppercased())/"
+    let upperGit = "https://github.com/Shagu/\(addon.name.lowercased()).GIT///"
+    #expect(StarterAddon.match(upper, branch: nil)?.digest == addon.digest)
+    #expect(StarterAddon.match(upperGit, branch: "")?.digest == addon.digest)
+}
+
+@Test("FavoriteAddon init(from:) rejects http, leading dash, and blocked OctoWoW URLs")
+func favoriteAddonDecoderSecurity() throws {
+    let json = """
+    [
+      { "git": "http://github.com/example/Insecure", "title": "Insecure" },
+      { "git": "--upload-pack=evil", "title": "Dash" },
+      { "git": "https://git.octowow.st/git/octo/Blocked.git", "title": "Octo" },
+      { "git": "https://github.com/example/ValidAddon.git", "title": "Valid" }
+    ]
+    """
+    let loaded = FavoriteAddon.list(from: Data(json.utf8))
+    #expect(loaded.count == 1)
+    #expect(loaded.first?.git == "https://github.com/example/ValidAddon.git")
+}
+
+@Test("AddonReadmes rejects unusable branch names before network access")
+func addonReadmesInvalidBranch() async {
+    let repo = AddonRepository.gitlab(host: "gitlab.com", path: "owner/addon")
+    await #expect(throws: AddonError.self) {
+        _ = try await AddonReadmes.fetch(for: repo, branch: "../evil")
+    }
+    await #expect(throws: AddonError.self) {
+        _ = try await AddonReadmes.codeberg(owner: "owner", name: "addon", branch: "-u")
+    }
+}
