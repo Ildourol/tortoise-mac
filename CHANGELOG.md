@@ -6,7 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### 0.3.0 community preview
+## [0.3.0]
+
+- Fix the server editor build and refresh mod status after changes. Keep launch controls locked while detecting or stopping Wine.
+- Validate extracted clients before modifying existing installations and restore verified MPQ backups even after cancellation.
+- Preserve legacy settings encodings, handle duplicate realm directives and protect custom Direct3D libraries during DXVK setup.
+- Harden runtime integrity checks, addon imports, DLL load ordering and server configuration validation.
 - Restore OctoMac-style dashboard cards, update actions, Tweaks and section order. Add on-demand custom realm status.
 - Include five starter addons, pinned ZIP fallback and opt-in management for three mod releases. Protect existing folders, report failed updates and keep DLL list backups.
 - Synchronize root documentation (`AGENTS.md`, `README.md`, `ROADMAP.md`, `TASKS.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`) and `agents/*.md` role guides with `0.3.0` (`eff9980`).

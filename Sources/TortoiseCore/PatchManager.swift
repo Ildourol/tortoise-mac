@@ -600,11 +600,11 @@ public enum PatchManager {
     /// Restores a backed-up managed patch with SHA-256 verification and atomic promotion.
     @discardableResult
     public static func rollback(backupID: String, in clientRoot: URL) throws -> PatchRecord {
-        try performRollback(backupID: backupID, in: clientRoot, skipSpaceCheck: false)
+        try performRollback(backupID: backupID, in: clientRoot, recoveringFailedInstall: false)
     }
 
     @discardableResult
-    private static func performRollback(backupID: String, in clientRoot: URL, skipSpaceCheck: Bool) throws -> PatchRecord {
+    private static func performRollback(backupID: String, in clientRoot: URL, recoveringFailedInstall: Bool) throws -> PatchRecord {
         guard SafeFS.isSafeComponent(backupID) else {
             throw PatchManagerError.backupNotFound(backupID)
         }
@@ -636,14 +636,15 @@ public enum PatchManager {
         guard fileInfo.isRegularFile, isMPQFile(at: backedUpFileURL) else {
             throw PatchManagerError.notAnMPQ(validFilename)
         }
-        let actualSHA = try SafeFS.sha256(ofFileAt: backedUpFileURL)
+        // Automatic recovery must verify and restore files even if cancellation triggered it.
+        let actualSHA = try SafeFS.sha256(ofFileAt: backedUpFileURL, checkCancellation: !recoveringFailedInstall)
         guard actualSHA == backup.sha256 else {
             throw PatchManagerError.checksumMismatch(filename: validFilename, expected: backup.sha256, actual: actualSHA)
         }
 
         let dataDir = dataDirectory(in: clientRoot)
         try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
-        if !skipSpaceCheck {
+        if !recoveringFailedInstall {
             try SafeFS.ensureSpace(forBytes: fileInfo.size, at: dataDir)
         }
 
@@ -653,7 +654,7 @@ public enum PatchManager {
         defer { try? FileManager.default.removeItem(at: stagedURL) }
 
         try FileManager.default.copyItem(at: backedUpFileURL, to: stagedURL)
-        let stagedSHA = try SafeFS.sha256(ofFileAt: stagedURL)
+        let stagedSHA = try SafeFS.sha256(ofFileAt: stagedURL, checkCancellation: !recoveringFailedInstall)
         guard stagedSHA == backup.sha256 else {
             throw PatchManagerError.checksumMismatch(filename: validFilename, expected: backup.sha256, actual: stagedSHA)
         }
@@ -868,6 +869,7 @@ public enum PatchManager {
             for item in stagedItems {
                 let entry = item.entry
                 try beforePromote?(entry)
+                try Task.checkCancellation()
 
                 let existingMatches = existingDiskFiles(for: entry.filename, in: clientRoot)
                 if existingMatches.count > 1 {
@@ -910,6 +912,7 @@ public enum PatchManager {
                 ))
             }
 
+            try Task.checkCancellation()
             var updatedRecords = originalRecords
             for rec in installedRecords {
                 updatedRecords.removeAll { $0.filename.lowercased() == rec.filename.lowercased() }
@@ -923,7 +926,7 @@ public enum PatchManager {
                 try? FileManager.default.removeItem(at: dest)
             }
             for (_, backup) in replacedBackups.reversed() {
-                _ = try? performRollback(backupID: backup.id, in: clientRoot, skipSpaceCheck: true)
+                _ = try? performRollback(backupID: backup.id, in: clientRoot, recoveringFailedInstall: true)
             }
             try? saveRecords(originalRecords, in: clientRoot)
             throw error

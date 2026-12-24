@@ -165,11 +165,15 @@ func realmlistTabsLatin1AndPatchlistAudit() throws {
     let result = try RealmlistManager.apply(profile, to: root)
     #expect(result.commentedOutPatchlists == ["SET\tPatchList\tpatch.octowow.st"])
 
-    let rlAfter = try String(contentsOf: root.appending(path: "realmlist.wtf"), encoding: .utf8)
+    let rlAfter = try String(contentsOf: root.appending(path: "realmlist.wtf"), encoding: .isoLatin1)
     #expect(rlAfter.contains("# café"))
     #expect(rlAfter.contains("set realmlist custom.example.invalid"))
 
-    // Config.wtf patchlist still set -> matchesProfile must be false
+    let applied = try RealmlistManager.audit(in: root, expectedProfile: profile)
+    #expect(applied.matchesProfile == true)
+    #expect(applied.configPatchlistValue == "")
+    // A subsequently reintroduced override must invalidate the audit.
+    try ConfigWtf.set("patchlist", to: "other.example.invalid", in: root)
     let midAudit = try RealmlistManager.audit(in: root, expectedProfile: profile)
     #expect(midAudit.matchesProfile == false)
 
@@ -177,4 +181,27 @@ func realmlistTabsLatin1AndPatchlistAudit() throws {
     _ = try ConfigWtf.set("patchlist", to: "", in: root)
     let cleanAudit = try RealmlistManager.audit(in: root, expectedProfile: profile)
     #expect(cleanAudit.matchesProfile == true)
+}
+
+@Test("Applying a profile preserves realmlist BOM and legacy Config bytes while correcting duplicate directives")
+func profileCorrectsDuplicateOverrides() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let profile = ServerProfile(name: "Custom", host: "custom.example.invalid", clientDirectory: root)
+    let original = "\u{FEFF}set patchlist old.example.invalid\r\nset realmlist old.example.invalid\r\n"
+    let realm = try TestSupport.writeFile("realmlist.wtf", content: Data(original.utf8), in: root)
+    let comment = Data("# caf".utf8) + Data([0xE9]) + Data("\r\n".utf8)
+    let config = try TestSupport.writeFile("WTF/Config.wtf", content: comment + Data(
+        "SET realmList \"custom.example.invalid\"\r\nSET REALMLIST \"other.invalid\"\r\nSET patchlist \"\"\r\nSET PATCHLIST \"override.invalid\"".utf8
+    ), in: root)
+    let before = try RealmlistManager.audit(in: root)
+    #expect(before.patchlistDirectives == ["set patchlist old.example.invalid"])
+    #expect(before.configRealmListValue == "other.invalid")
+    #expect(ConfigWtf.allValues(in: root).count == 2)
+    _ = try RealmlistManager.apply(profile, to: root)
+    let after = try RealmlistManager.audit(in: root, expectedProfile: profile)
+    #expect(after.matchesProfile == true)
+    #expect(try String(contentsOf: realm, encoding: .utf8).hasPrefix("\u{FEFF}; disabled-by-tortoise: "))
+    let expected = comment + Data("SET realmList \"custom.example.invalid\"\r\nSET realmList \"custom.example.invalid\"\r\nSET patchlist \"\"\r\nSET patchlist \"\"".utf8)
+    #expect(try Data(contentsOf: config) == expected)
 }

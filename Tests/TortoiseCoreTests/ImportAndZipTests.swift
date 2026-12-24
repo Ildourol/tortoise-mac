@@ -78,6 +78,32 @@ struct ImportAndZipTests {
         #expect(FileManager.default.fileExists(atPath: extra.path(percentEncoded: false)))
     }
 
+    #if os(macOS)
+    @Test("An incomplete ZIP cannot borrow an existing client's files or replace its realmlist")
+    func incompleteZipLeavesDestinationUntouched() throws {
+        let root = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let client = root.appending(path: "client")
+        try TestSupport.makeSyntheticClient(in: client)
+        let realmlist = client.appending(path: "realmlist.wtf")
+        let original = try Data(contentsOf: realmlist)
+        _ = try TestSupport.writeFile("realmlist.wtf", content: Data("replacement".utf8), in: root)
+        let archive = root.appending(path: "partial.zip")
+        let zip = Process()
+        zip.currentDirectoryURL = root
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zip.arguments = ["-q", "partial.zip", "realmlist.wtf"]
+        try zip.run()
+        zip.waitUntilExit()
+        try #require(zip.terminationStatus == 0)
+
+        #expect(throws: ClientInspectorError.missingWoWExe) {
+            _ = try ZipInstaller.install(archiveURL: archive, to: client)
+        }
+        #expect(try Data(contentsOf: realmlist) == original)
+    }
+    #endif
+
     @Test("ZipInstaller pre-flight accepts valid archive and detects single wrapper folder")
     func zipPreflightValid() throws {
         let cd = TestSupport.makeSyntheticZipCD([

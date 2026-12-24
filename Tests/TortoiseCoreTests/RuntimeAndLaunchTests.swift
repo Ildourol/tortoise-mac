@@ -429,3 +429,18 @@ func clearWDBDefaultAndOptIn() throws {
     #expect(cleared.cache == .cleared)
     #expect(SafeFileInfo(lstatAt: client.appending(path: "WDB")) == nil)
 }
+
+@Test("DXVK publication preserves a custom DLL created after staging")
+func dxvkExclusiveInstall() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let staged = try TestSupport.writeFile("staged.dll", content: Data("new".utf8), in: root)
+    let target = try TestSupport.writeFile("d3d9.dll", content: Data("custom".utf8), in: root)
+    #expect(throws: (any Error).self) {
+        try GameLauncher.installStagedDXVK(from: staged, to: target)
+    }
+    #expect(try Data(contentsOf: target) == Data("custom".utf8))
+    try FileManager.default.removeItem(at: target)
+    try GameLauncher.installStagedDXVK(from: staged, to: target)
+    #expect(try Data(contentsOf: target) == Data("new".utf8))
+}

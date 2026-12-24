@@ -133,5 +133,6 @@ Legend: `[x]` Done · `[ ]` Pending · `[!]` Blocked / Needs user input or Apple
 ## 0.2.1
 - [ ] Verify actual gameplay, performance and cursor sizing on Apple Silicon using a compatible local client.
 ## 0.3.0
+- [x] Repair the server editor build, audit launcher state transitions and add regression coverage for cancelled patch updates and incomplete imports.
 - [x] Sync root docs (`AGENTS.md`, `README.md`, `ROADMAP.md`, `TASKS.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`) and `agents/*.md` to `0.3.0` (`eff9980`).
 - [ ] Verify optional mods, starter addons, `Tweaks`, `RealmSnapshot`, and `swift test` (66+ tests) with a real Turtle 1.18.1 client on Apple Silicon and an authorized server. Do not advertise in-game compatibility based on file checks.

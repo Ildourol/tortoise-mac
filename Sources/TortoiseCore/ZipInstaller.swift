@@ -373,6 +373,8 @@ public enum ZipInstaller {
             }
         }
 
+        // A pre-existing client must not supply missing files for an incomplete archive.
+        _ = try ClientInspector.inspect(clientRoot: extractedRoot)
         let extractedFiles = IntegrityManifest.enumerateClientFiles(in: extractedRoot)
         for rel in extractedFiles {
             let src = try SafeFS.containedURL(for: rel, in: extractedRoot)

@@ -1,3 +1,6 @@
+#if os(macOS)
+import Darwin
+#endif
 import CryptoKit
 import Foundation
 
@@ -328,7 +331,7 @@ public struct GameLauncher: Sendable {
                         throw RuntimeError.toolFailed("DXVK", "Existing d3d9.dll left untouched. Select Metal in Display.")
                     }
                 } else if !dryRun || SafeFileInfo(lstatAt: source) != nil {
-                    guard SafeFileInfo(lstatAt: source)?.isRegularFile == true else {
+                    guard let info = SafeFileInfo(lstatAt: source), info.isRegularFile, info.size == 20_064_716 else {
                         throw RuntimeError.checksumMismatch("DXVK 3.1.1")
                     }
                     let data = try Data(contentsOf: source)
@@ -340,7 +343,7 @@ public struct GameLauncher: Sendable {
                             .appending(path: ".d3d9.dll.\(UUID().uuidString)", directoryHint: .notDirectory)
                         defer { try? FileManager.default.removeItem(at: staged) }
                         try data.write(to: staged, options: .atomic)
-                        try SafeFS.atomicReplace(from: staged, to: target)
+                        try Self.installStagedDXVK(from: staged, to: target)
                     }
                 }
                 notes.append("DXVK 3.1.1 · KosmicKrisp")
@@ -390,6 +393,23 @@ public struct GameLauncher: Sendable {
             vanillaFixesWillAsk: viaVanillaFixes ? Self.vanillaFixesWillAsk(in: root) : false,
             cache: cache
         )
+    }
+
+    /// Never replace a custom DLL that appeared while we were staging DXVK.
+    static func installStagedDXVK(from source: URL, to destination: URL) throws {
+        #if os(macOS)
+        let result: Int32 = source.withUnsafeFileSystemRepresentation { src in
+            guard let src else { return -1 }
+            return destination.withUnsafeFileSystemRepresentation { dst in
+                guard let dst else { return -1 }
+                return renamex_np(src, dst, UInt32(RENAME_EXCL)) == 0 ? 0 : errno
+            }
+        }
+        if result == -1 { throw SafeFSError.invalidFileSystemPath }
+        if result != 0 { throw SafeFSError.replaceFailed(result) }
+        #else
+        try FileManager.default.linkItem(at: source, to: destination)
+        #endif
     }
 
     private func resolveD9VK(in clientRoot: URL, policy: D9VKPolicy, notes: inout [String]) throws -> Bool {

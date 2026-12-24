@@ -63,23 +63,6 @@ public enum RealmlistManager {
         return (didRealmlist, didConfig)
     }
 
-    private static func readTextFile(at url: URL) throws -> String? {
-        guard let info = SafeFileInfo(lstatAt: url) else {
-            return nil
-        }
-        if info.isSymlink {
-            throw SafeFSError.symlinkDetected(url.lastPathComponent)
-        }
-        guard info.isRegularFile else {
-            throw SafeFSError.invalidPath(url.lastPathComponent)
-        }
-        let data = try Data(contentsOf: url)
-        if let utf8 = String(data: data, encoding: .utf8) {
-            return utf8
-        }
-        return String(data: data, encoding: .isoLatin1)
-    }
-
     private static func parseDirective(_ line: String) -> (keyword: String, value: String)? {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty || trimmed.hasPrefix("#") || trimmed.hasPrefix(";") { return nil }
@@ -94,12 +77,13 @@ public enum RealmlistManager {
     /// Inspects `realmlist.wtf` and `WTF/Config.wtf` without modifying anything.
     public static func audit(in clientRoot: URL, expectedProfile: ServerProfile? = nil) throws -> AuditReport {
         let realmlistURL = try SafeFS.containedURL(for: "realmlist.wtf", in: clientRoot)
-        let rlText = try readTextFile(at: realmlistURL)
+        let rlText = try ConfigWtf.readText(at: realmlistURL)?.text
 
         var rlValue: String?
         var patchlists: [String] = []
         if let rlText {
-            for line in rlText.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            let content = rlText.hasPrefix("\u{FEFF}") ? rlText.dropFirst() : rlText[...]
+            for line in content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
                 if let directive = parseDirective(String(line)) {
                     if directive.keyword == "realmlist" {
                         rlValue = directive.value
@@ -147,7 +131,9 @@ public enum RealmlistManager {
         let backups = try ensureOriginalBackups(in: clientRoot)
 
         let realmlistURL = try SafeFS.containedURL(for: "realmlist.wtf", in: clientRoot)
-        let existing = (try readTextFile(at: realmlistURL)) ?? ""
+        let (original, encoding) = try ConfigWtf.readText(at: realmlistURL) ?? ("", String.Encoding.utf8)
+        let hasBOM = original.hasPrefix("\u{FEFF}")
+        let existing = hasBOM ? String(original.dropFirst()) : original
         let newline = existing.contains("\r\n") ? "\r\n" : (existing.isEmpty ? "\r\n" : "\n")
         let hadTrailing = existing.isEmpty || existing.last?.isNewline == true
         var lines: [String] = existing.isEmpty ? [] : existing.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
@@ -174,10 +160,15 @@ public enum RealmlistManager {
         let body = lines.joined(separator: newline) + (hadTrailing ? newline : "")
         let updatedRL = body != existing
         if updatedRL {
-            try Data(body.utf8).write(to: realmlistURL, options: .atomic)
+            let text = (hasBOM ? "\u{FEFF}" : "") + body
+            guard let data = text.data(using: encoding) else { throw CocoaError(.fileWriteInapplicableStringEncoding) }
+            try data.write(to: realmlistURL, options: .atomic)
         }
 
         let updatedCfg = try ConfigWtf.set("realmList", to: profile.formattedAddress, in: clientRoot)
+        if !profile.setPatchlist, ConfigWtf.value(of: "patchlist", in: clientRoot) != nil {
+            try ConfigWtf.set("patchlist", to: "", in: clientRoot)
+        }
         return ApplyResult(
             updatedRealmlist: updatedRL,
             updatedConfigRealmList: updatedCfg,

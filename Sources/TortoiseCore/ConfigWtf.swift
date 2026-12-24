@@ -9,32 +9,35 @@ public enum ConfigWtf {
         try SafeFS.containedURL(for: relativePath, in: clientRoot)
     }
 
-    private static func readText(at file: URL) throws -> String? {
+    static func readText(at file: URL) throws -> (text: String, encoding: String.Encoding)? {
         guard let info = SafeFileInfo(lstatAt: file) else { return nil }
         if info.isSymlink {
-            throw SafeFSError.symlinkDetected(relativePath)
+            throw SafeFSError.symlinkDetected(file.lastPathComponent)
         }
         guard info.isRegularFile else {
-            throw SafeFSError.invalidPath(relativePath)
+            throw SafeFSError.invalidPath(file.lastPathComponent)
         }
         let data = try Data(contentsOf: file)
         if let utf8 = String(data: data, encoding: .utf8) {
-            return utf8
+            return (utf8, .utf8)
         }
-        return String(data: data, encoding: .isoLatin1)
+        guard let latin1 = String(data: data, encoding: .isoLatin1) else {
+            throw CocoaError(.fileReadInapplicableStringEncoding)
+        }
+        return (latin1, .isoLatin1)
     }
 
     /// Reads the value of `SET <key> "<value>"` (case-insensitive on command and key).
     public static func value(of key: String, in clientRoot: URL) -> String? {
         guard let file = try? url(in: clientRoot),
-              let text = try? readText(at: file)
+              let text = try? readText(at: file)?.text
         else { return nil }
         return value(of: key, inText: text)
     }
 
     public static func value(of key: String, inText text: String) -> String? {
         let stripped = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
-        for line in stripped.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+        for line in stripped.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).reversed() {
             if let parsed = parse(line), parsed.key.caseInsensitiveCompare(key) == .orderedSame {
                 return parsed.value
             }
@@ -45,12 +48,16 @@ public enum ConfigWtf {
     /// Returns all `SET <key> "<value>"` entries found in `WTF/Config.wtf`.
     public static func allValues(in clientRoot: URL) -> [String: String] {
         guard let file = try? url(in: clientRoot),
-              let text = try? readText(at: file)
+              let text = try? readText(at: file)?.text
         else { return [:] }
         let stripped = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
         var result: [String: String] = [:]
+        var spellings: [String: String] = [:]
         for line in stripped.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             if let parsed = parse(line) {
+                let key = parsed.key.lowercased()
+                if let previous = spellings[key] { result.removeValue(forKey: previous) }
+                spellings[key] = parsed.key
                 result[parsed.key] = parsed.value
             }
         }
@@ -62,7 +69,7 @@ public enum ConfigWtf {
     @discardableResult
     public static func set(_ key: String, to value: String, in clientRoot: URL) throws -> Bool {
         let file = try url(in: clientRoot)
-        let existing = (try readText(at: file)) ?? ""
+        let (existing, encoding) = try readText(at: file) ?? ("", String.Encoding.utf8)
         let hasBOM = existing.hasPrefix("\u{FEFF}")
         let content = hasBOM ? String(existing.dropFirst()) : existing
         let newline = content.contains("\r\n") ? "\r\n" : "\n"
@@ -74,10 +81,8 @@ public enum ConfigWtf {
         var replaced = false
         for idx in lines.indices {
             if let parsed = parse(lines[idx][...]), parsed.key.caseInsensitiveCompare(key) == .orderedSame {
-                if lines[idx] == updatedLine { return false }
                 lines[idx] = updatedLine
                 replaced = true
-                break
             }
         }
         if !replaced {
@@ -86,7 +91,8 @@ public enum ConfigWtf {
         let body = (hasBOM ? "\u{FEFF}" : "") + lines.joined(separator: newline) + (content.isEmpty || hadTrailingNewline ? newline : "")
         if body == existing { return false }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(body.utf8).write(to: file, options: .atomic)
+        guard let data = body.data(using: encoding) else { throw CocoaError(.fileWriteInapplicableStringEncoding) }
+        try data.write(to: file, options: .atomic)
         return true
     }
 

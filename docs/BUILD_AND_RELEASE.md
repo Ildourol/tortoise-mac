@@ -30,7 +30,7 @@ Packaging, signing, notarization, checksum, and optional launcher self-update wo
    - Refuses packaging if any `*.mpq`, `wow.exe`, or `realmlist.wtf` is found inside `Tortoise.app`.
    - Verifies SHA-256 of packaged archives against `.sha256` sidecars.
 5. **GitHub Actions (`.github/workflows/release.yml`)**:
-   - Triggers on `push` (`main`, tags `v*`) and `workflow_dispatch` with inputs `community` (`boolean`, runs `TORTOISE_LIVE_COMMUNITY=1 swift test --filter liveCommunity`) and `runner` (`macos-15`, `macos-26`, `macos-15-intel`).
+   - Triggers on `push` (`main`, tags `v*`) and `workflow_dispatch` with inputs `community` (`boolean`, runs `TORTOISE_LIVE_COMMUNITY=1 swift test --filter liveCommunity`) and `runner` (`macos-15-intel` by default for arm64 cross-compilation, `macos-15` or `macos-26` for native checks).
    - Runs `TORTOISE_LIVE_FEX=1 swift test --filter liveFEXSetup` when `inputs.runner == 'macos-26'`.
    - Post-extraction verification of both `.dmg` (mounted via `hdiutil attach`) and `.zip` (extracted via `ditto`): `codesign --verify --deep --strict`, `plutil -lint`, `CFBundleShortVersionString == VERSION`, `lipo -verify_arch arm64`, and `cmp` against `build/Tortoise.app/Contents/MacOS/Tortoise`.
 

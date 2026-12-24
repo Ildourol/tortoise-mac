@@ -351,6 +351,32 @@ struct PatchManagerTests {
         #expect(FileManager.default.fileExists(atPath: client.appending(path: "Data/patch-r1.mpq").path(percentEncoded: false)))
         #expect(FileManager.default.fileExists(atPath: client.appending(path: "Data/patch-r2.mpq").path(percentEncoded: false)))
         #expect((try PatchManager.loadRecords(in: client)).count == 2)
+
+        // 4. Cancel after replacing the first managed patch. Recovery runs in the cancelled task.
+        let originalRecords = try PatchManager.loadRecords(in: client)
+        let replacement = makeMPQData("updated-repo-patch-1")
+        PatchStubURLProtocol.register(url1, data: replacement)
+        let update = PatchRepoEntry(
+            filename: goodEntry1.filename,
+            displayName: "Updated Repo 1",
+            url: url1,
+            size: Int64(replacement.count),
+            sha256: sha256Hex(replacement)
+        )
+        let task = Task {
+            try await PatchManager.installSet(
+                [update, goodEntry2], downloader: downloader, in: client,
+                beforePromote: { entry in
+                    if entry.filename == goodEntry2.filename {
+                        withUnsafeCurrentTask { $0?.cancel() }
+                    }
+                }
+            )
+        }
+        await #expect(throws: CancellationError.self) { _ = try await task.value }
+        #expect(try Data(contentsOf: client.appending(path: "Data/patch-r1.mpq")) == payload1)
+        #expect(try Data(contentsOf: client.appending(path: "Data/patch-r2.mpq")) == payload2)
+        #expect(try PatchManager.loadRecords(in: client) == originalRecords)
     }
 }
 

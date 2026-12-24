@@ -3,7 +3,7 @@
 Standalone, open-source Apple Silicon macOS launcher for running your own clean **Turtle WoW 1.18.1** client against your own server — derived from [OctoMac](https://gitlab.com/noinstances/octomac) (`v0.1.17`, commit `248bb41`) and referencing [WoWSilicon](https://github.com/WoWSilicon/WoWSilicon), with OctoWoW game-service dependencies removed.
 
 
-## Community preview (0.3.0)
+## Community features in 0.3.0
 
 - **Addons** includes pfUI, pfQuest, ShaguTweaks, ShaguPlates and ShaguDPS. With Git installed, the launcher uses shallow checkouts and can check for updates. Without Git, Browse can install these five pinned snapshots. Snapshots do not receive Git updates. Use Repositories for additional catalogs.
 - **Mods** offers optional ClassicAPI, nampower and Lexara. Install downloads the specified publisher release. Enable edits dlls.txt, with backups in .tortoise/backups/mods. A compatible user-supplied VanillaFixes installation is required to load them. Disable before updating or removing. Go back is available for a previously backed-up recognized release. A verified hash does not establish safety, server approval or compatibility.
@@ -28,14 +28,12 @@ Test with a copy of your game folder. Third-party mods and addons can execute co
 
 ## Download (DMG / ZIP)
 
-Pre-built Apple Silicon binaries are built automatically by GitHub Actions on `macos-15` (default) with an explicit arm64 target when a release tag (`v*`) is pushed, and `workflow_dispatch` also supports `macos-26` (native Apple Silicon FEX test) and `macos-15-intel` (cross-compile arm64):
+GitHub Actions cross-compiles the Apple Silicon app on `macos-15-intel` and verifies both archives before publishing a version tag. Manual runs also support native `macos-15` and `macos-26` runners.
 
 1. Download **`Tortoise-<version>-macOS-arm64.dmg`** (and optionally `.sha256`) from **[Releases](https://github.com/Ildourol/tortoise-mac/releases)**.
 2. Open the DMG and drag **Tortoise.app** to **Applications**.
-3. **First launch (unnotarized open-source build):** If macOS Gatekeeper warns about an unidentified developer, right-click **Tortoise.app** → **Open**, or run:
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/Tortoise.app
-   ```
+3. Open Tortoise. This build is ad hoc signed and unnotarized. If Gatekeeper blocks it, verify the download and use **System Settings → Privacy & Security → Open Anyway** only if you trust the source.
+4. Choose your game folder and press **Play**. Leave your Mac online for the first runtime download.
 
 > **Note:** No World of Warcraft or Turtle WoW game client files are included or distributed. Always supply your own legally acquired client.
 
@@ -91,7 +89,7 @@ swift run tortoise launch "/path/to/copy-of-1.18.1-7272" --host <server-ip>
 │   ├── TortoiseCore/             # Zero-dependency core library (30 files incl. Community.swift)
 │   ├── Tortoise/                 # SwiftUI macOS app (TortoiseApp, 14 files incl. TweaksView.swift)
 │   └── TortoiseCLI/              # Power-user CLI (tortoise, swift-argument-parser)
-├── Tests/TortoiseCoreTests/      # Offline Swift Testing suites (9 files, 66 baseline @Test functions at 0.3.0)
+├── Tests/TortoiseCoreTests/      # Offline Swift Testing suites
 ├── assets/                       # MIT-licensed icons, emblem, vista art, and Cinzel font (OFL 1.1)
 ├── scripts/                      # build-app.sh, make-signing-cert.sh, package-release.sh
 ├── .github/workflows/release.yml # Automatic macOS test, DMG/ZIP build, and tag release workflow
@@ -103,7 +101,7 @@ swift run tortoise launch "/path/to/copy-of-1.18.1-7272" --host <server-ip>
 
 ## Status
 
-- **Phases 1–5 (`0.3.0` on `main`):** Source complete (`TortoiseCore`, `tortoise` CLI, `TortoiseApp` SwiftUI app, packaging scripts, and GitHub Actions macOS DMG release workflow). Releases: `v0.1.1` (Latest, Rosetta 2 baseline), `v0.2.0` (Pre-release, FEX preview), `v0.2.1` (Pre-release, FEX recovery preview).
+- **Phases 1–5 (`0.3.0` on `main`):** Source complete (`TortoiseCore`, `tortoise` CLI, `TortoiseApp` SwiftUI app, packaging scripts, and GitHub Actions macOS DMG release workflow). Releases: `v0.3.0` (stable, FEX), `v0.1.1` (Rosetta 2 baseline), `v0.2.0` (Pre-release, FEX preview), `v0.2.1` (Pre-release, FEX recovery preview).
 - **Phase 6 (Pending):** First `swift test`, UI verification, and clean Turtle WoW `1.18.1-7272` launch testing on Apple Silicon (MacBook Air M4).
 
 See [ROADMAP.md](ROADMAP.md), [TASKS.md](TASKS.md), [CHANGELOG.md](CHANGELOG.md), and [docs/CLIENT_COMPATIBILITY.md](docs/CLIENT_COMPATIBILITY.md) for details.
