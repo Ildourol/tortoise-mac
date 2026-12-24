@@ -554,10 +554,21 @@ public struct GameLauncher: Sendable {
                 .path(percentEncoded: false)
             if runtime == .fex {
                 environment["VK_DRIVER_FILES"] = wineDirectory.appending(path: "lib/vulkan/icd.d/KosmicKrisp_icd.json").path(percentEncoded: false)
-                let cache = paths.wineHomeDirectory.path(percentEncoded: false)
-                environment["DXVK_SHADER_CACHE_PATH"] = cache
-                environment["DXVK_PIPELINE_STATE_CACHE_PATH"] = cache
-                environment["DXVK_CONFIG"] = "d3d9.maxFrameLatency = 1; d3d9.enlargeHardwareCursor = " + (display.retina == .off ? "False" : "True")
+                // DXVK is a Windows DLL. Use the prefix's Z: mapping for absolute paths.
+                let cache = "Z:" + paths.wineHomeDirectory.path(percentEncoded: false)
+                    .replacingOccurrences(of: "/", with: "\\")
+                for key in ["DXVK_SHADER_CACHE", "DXVK_PIPELINE_STATE_CACHE"] {
+                    environment[key] = display.shaderCache ? "1" : "0"
+                    if display.shaderCache { environment[key + "_PATH"] = cache }
+                }
+                let scale = display.cursor == .automatic ? (display.retina == .on ? 2 : 1) : display.cursor.rawValue
+                var config = ["d3d9.enlargeHardwareCursor = \(scale)"]
+                switch display.pacing {
+                case .responsive: config += ["d3d9.maxFrameLatency = 1"]
+                case .smooth: config += ["d3d9.maxFrameLatency = 2", "dxvk.latencySleep = True"]
+                case .driver: break
+                }
+                environment["DXVK_CONFIG"] = config.joined(separator: "; ")
             } else {
                 environment["DXVK_ASYNC"] = "1"
             }
@@ -667,9 +678,27 @@ public struct GameLauncher: Sendable {
         })
     }
 
+    private func recentLog() -> String {
+        guard SafeFileInfo(lstatAt: logURL)?.isRegularFile == true,
+              let file = try? FileHandle(forReadingFrom: logURL) else { return "" }
+        defer { try? file.close() }
+        do {
+            let end = try file.seekToEnd()
+            let limit: UInt64 = 256 * 1024
+            try file.seek(toOffset: end > limit ? end - limit : 0)
+            let data = try file.read(upToCount: Int(limit)) ?? Data()
+            // Discard a partial first line before redaction.
+            if end > limit {
+                guard let newline = data.firstIndex(of: 10) else { return "" }
+                return String(decoding: data.dropFirst(newline + 1), as: UTF8.self)
+            }
+            return String(decoding: data, as: UTF8.self)
+        } catch { return "" }
+    }
+
     public func logTail(lines count: Int = 12) -> String {
-        let text = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
-        return text.split(separator: "\n").filter { !Self.isNoise($0) }.suffix(count).joined(separator: "\n")
+        let text = recentLog()
+        return text.split(separator: "\n").filter { !Self.isNoise($0) }.suffix(max(0, count)).joined(separator: "\n")
     }
 
     public static func isNoise(_ line: Substring) -> Bool {
@@ -678,7 +707,7 @@ public struct GameLauncher: Sendable {
     }
 
     public func crashReport(in clientRoot: URL, since start: Date, macReports: URL = MacCrashReport.folder) -> String? {
-        let log = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
+        let log = recentLog()
         if let line = log.split(separator: "\n").last(where: { $0.contains("wine: Unhandled") }) {
             return String(line)
         }

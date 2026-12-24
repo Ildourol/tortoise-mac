@@ -310,6 +310,13 @@ func liveFEXSetup() async throws {
     let launcher = GameLauncher(paths: paths)
     try await launcher.ensurePrefix()
     #expect(launcher.prefixReady)
+    let screen = DisplayInfo(pixelWidth: 1280, pixelHeight: 720, pointWidth: 1280, pointHeight: 720)
+    var options = DisplayOptions(resolution: .game)
+    for enabled in [false, true] {
+        options.rawMouse = enabled
+        _ = try await launcher.matchDisplay(screen, options: options, for: root)
+        #expect(launcher.macDriverSettings().rawMouse == enabled)
+    }
 }
 
 @Test("Planning FEX DXVK preserves client files and respects the graphics budget")
@@ -443,4 +450,50 @@ func dxvkExclusiveInstall() throws {
     try FileManager.default.removeItem(at: target)
     try GameLauncher.installStagedDXVK(from: staged, to: target)
     #expect(try Data(contentsOf: target) == Data("new".utf8))
+}
+
+@Test("Display defaults migrate and DXVK controls stay isolated from Metal")
+func graphicsControls() throws {
+    let dir = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let launcher = GameLauncher(paths: LauncherPaths(root: dir))
+    var display = try JSONDecoder().decode(DisplayOptions.self, from: Data(#"{"frameRateLimit":40,"retina":"on"}"#.utf8))
+    #expect(display.rawMouse && display.shaderCache)
+    let initial = launcher.plan(for: dir, client: PreparedClient(renderer: .dxvk), x87: .none, display: display).environment
+    #expect(initial["DXVK_CONFIG"]?.contains("enlargeHardwareCursor = 2") == true)
+    #expect(initial["DXVK_FRAME_RATE"] == "40")
+    #expect(initial["DXVK_SHADER_CACHE_PATH"]?.hasPrefix("Z:\\") == true)
+    display.shaderCache = false
+    display.cursor = .triple
+    display.pacing = .smooth
+    display.rawMouse = false
+    let data = try JSONEncoder().encode(display)
+    #expect(try JSONDecoder().decode(DisplayOptions.self, from: data) == display)
+    let env = launcher.plan(for: dir, client: PreparedClient(renderer: .dxvk), x87: .none, display: display).environment
+    #expect(env["DXVK_SHADER_CACHE"] == "0")
+    #expect(env["DXVK_PIPELINE_STATE_CACHE"] == "0")
+    #expect(env["DXVK_SHADER_CACHE_PATH"] == nil)
+    #expect(env["DXVK_CONFIG"]?.contains("maxFrameLatency = 2") == true)
+    #expect(env["DXVK_CONFIG"]?.contains("enlargeHardwareCursor = 3") == true)
+    let metal = launcher.plan(for: dir, client: PreparedClient(renderer: .mtld3d), x87: .none, display: display).environment
+    #expect(!metal.keys.contains { $0.hasPrefix("DXVK_") })
+}
+
+@Test("Hardware defaults respect chip, display and memory limits")
+func hardwareDefaults() {
+    #expect(DisplayOptions.recommended(memory: 16 << 30, chip: "Apple M1").retina == .off)
+    #expect(DisplayOptions.recommended(memory: 16 << 30, chip: "Apple M4", refreshHz: 120).frameRateLimit == 90)
+    #expect(DisplayOptions.recommended(memory: 32 << 30, chip: "Apple M3 Pro", refreshHz: 120).frameRateLimit == 120)
+    #expect(DisplayOptions.recommended(memory: 32 << 30, chip: "Apple M3 Pro", refreshHz: 60).frameRateLimit == 60)
+    #expect(DisplayOptions.recommended(memory: 8 << 30, chip: "Apple M4", refreshHz: 120).retina == .off)
+}
+
+@Test("Large launch logs retain complete recent lines within the memory budget")
+func boundedLaunchLog() throws {
+    let dir = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let launcher = GameLauncher(paths: LauncherPaths(root: dir))
+    try FileManager.default.createDirectory(at: launcher.logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try (Data(repeating: 65, count: 300000) + Data("\nlast line\n".utf8)).write(to: launcher.logURL)
+    #expect(launcher.logTail() == "last line")
 }

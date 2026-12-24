@@ -6,6 +6,9 @@ Phased plan for building the standalone, open-source macOS launcher based on Oct
 
 ## Phase Overview
 
+Display tuning now includes model-based recommendations. Physical mouse and frame pacing measurements remain pending.
+
+
 | Phase | Title | Status | Gate / Exit Criteria |
 |---|---|---|---|
 | **Phase 1** | Repository Audit & Project Initialization | **Done** | Full audit of OctoMac complete, project docs, `AGENTS.md`, `agents/*`, ADRs, compatibility matrix, roadmap, and task backlog committed |

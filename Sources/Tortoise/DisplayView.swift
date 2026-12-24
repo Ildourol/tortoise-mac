@@ -11,6 +11,10 @@ struct DisplayView: View {
             PageHeader("Display")
             Form {
                 Section {
+                    LabeledContent("Graphics device", value: model.graphicsDevice)
+                    Button("Apply recommended Retina and FPS settings") {
+                        model.applyGraphicsRecommendation()
+                    }.help("Uses chip, memory, graphics budget and display refresh rate. Resets the battery-only cap.")
                     Picker("Renderer", selection: $model.renderer) {
                         Text("Automatic").tag(Renderer.automatic)
                         Text("DXVK 3.1.1 + KosmicKrisp").tag(Renderer.dxvk)
@@ -24,6 +28,33 @@ struct DisplayView: View {
                     PanelTitle("Graphics")
                 } footer: {
                     Text("Automatic uses Metal. DXVK installs a verified d3d9.dll into your game folder without replacing existing files. Select Metal to bypass it.")
+                }
+
+                Section {
+                    Toggle("Raw mouse input", isOn: $model.displayOptions.rawMouse)
+                    if model.renderer == .dxvk {
+                        Picker("Hardware cursor size", selection: $model.displayOptions.cursor) {
+                            Text("Automatic").tag(DisplayOptions.Cursor.automatic)
+                            Text("1×").tag(DisplayOptions.Cursor.normal)
+                            Text("2×").tag(DisplayOptions.Cursor.double)
+                            Text("3×").tag(DisplayOptions.Cursor.triple)
+                        }
+                    }
+                } header: { PanelTitle("Mouse") } footer: {
+                    Text("Raw input affects clients that support relative mouse movement. For cursor sizing, select DXVK and enable Hardware cursor in Tweaks. Automatic uses 2× with Retina and 1× otherwise.")
+                }
+
+                if model.renderer == .dxvk {
+                    Section {
+                        Toggle("Cache shaders and pipelines", isOn: $model.displayOptions.shaderCache)
+                        Picker("Frame pacing", selection: $model.displayOptions.pacing) {
+                            Text("Low latency").tag(DisplayOptions.Pacing.responsive)
+                            Text("Smooth").tag(DisplayOptions.Pacing.smooth)
+                            Text("Driver default").tag(DisplayOptions.Pacing.driver)
+                        }
+                    } header: { PanelTitle("DXVK") } footer: {
+                        Text("Low latency queues one frame. Smooth allows two and enables timed presentation. Disabling caching keeps existing files. Changes apply on the next launch.")
+                    }
                 }
 
                 Section {

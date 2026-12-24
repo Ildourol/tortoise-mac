@@ -91,6 +91,17 @@ public struct DisplayOptions: Sendable, Equatable, Codable {
         case bottomLeft = "bottomleft", bottomCenter = "bottomcenter", bottomRight = "bottomright"
     }
 
+    public enum Pacing: String, Sendable, Codable {
+        case responsive, smooth, driver
+    }
+    public enum Cursor: Int, Sendable, Codable {
+        case automatic = 0, normal = 1, double = 2, triple = 3
+    }
+    public var shaderCache = true
+    public var pacing: Pacing = .responsive
+    public var cursor: Cursor = .automatic
+    public var rawMouse = true
+
     public var windowMode: WindowMode
     public var resolution: Resolution
     public var retina: Retina
@@ -121,6 +132,10 @@ public struct DisplayOptions: Sendable, Equatable, Codable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        shaderCache = try container.decodeIfPresent(Bool.self, forKey: .shaderCache) ?? true
+        pacing = try container.decodeIfPresent(Pacing.self, forKey: .pacing) ?? .responsive
+        cursor = try container.decodeIfPresent(Cursor.self, forKey: .cursor) ?? .automatic
+        rawMouse = try container.decodeIfPresent(Bool.self, forKey: .rawMouse) ?? true
         windowMode = try container.decodeIfPresent(WindowMode.self, forKey: .windowMode) ?? .game
         resolution = try container.decodeIfPresent(Resolution.self, forKey: .resolution) ?? .matchDisplay
         retina = try container.decodeIfPresent(Retina.self, forKey: .retina) ?? .automatic
@@ -174,23 +189,26 @@ public extension GameLauncher {
     ) async throws -> String? {
         let plan = options.plan(for: display)
         var changes: [String] = []
-        if retinaModeInPrefix() != plan.retina {
-            let value = plan.retina ? "y" : "n"
+        let driver = macDriverSettings()
+        var updates: [(String, Bool)] = []
+        if driver.retina != plan.retina { updates.append(("RetinaMode", plan.retina)) }
+        if runtime == .fex && driver.rawMouse != options.rawMouse {
+            updates.append(("UseGCMouse", options.rawMouse))
+        }
+        if !updates.isEmpty {
             let env = baseEnvironment()
-            let regResult = try await ToolRunner.run(
-                wineLoader,
-                ["reg", "add", #"HKCU\Software\Wine\Mac Driver"#, "/v", "RetinaMode", "/t", "REG_SZ", "/d", value, "/f"],
-                environment: env,
-                timeout: .seconds(60)
-            )
-            guard regResult.succeeded else {
-                throw RuntimeError.toolFailed("Setting Retina mode", regResult.output)
+            for (key, enabled) in updates {
+                let value = enabled ? "y" : "n"
+                let result = try await ToolRunner.run(
+                    wineLoader,
+                    ["reg", "add", #"HKCU\Software\Wine\Mac Driver"#, "/v", key, "/t", "REG_SZ", "/d", value, "/f"],
+                    environment: env, timeout: .seconds(60)
+                )
+                guard result.succeeded else { throw RuntimeError.toolFailed("Setting " + key, result.output) }
+                changes.append(key + " " + value)
             }
             let drained = try await ToolRunner.run(wineServer, ["-w"], environment: env, timeout: .seconds(60))
-            guard drained.succeeded else {
-                throw RuntimeError.toolFailed("Flushing Wine registry", drained.output)
-            }
-            changes.append("Retina mode \(plan.retina ? "on" : "off")")
+            guard drained.succeeded else { throw RuntimeError.toolFailed("Flushing driver settings", drained.output) }
         }
         if !plan.config.isEmpty {
             _ = try RealmlistManager.ensureOriginalBackups(in: clientRoot)
@@ -207,33 +225,42 @@ public extension GameLauncher {
         return changes.isEmpty ? nil : "Display settings applied: \(changes.joined(separator: ", "))."
     }
 
-    /// Reads `RetinaMode` directly from the Wine prefix's `user.reg` without starting Wine.
-    func retinaModeInPrefix() -> Bool {
+    func macDriverSettings() -> (retina: Bool, rawMouse: Bool) {
         let registry = prefixDirectory.appending(path: "user.reg", directoryHint: .notDirectory)
         guard SafeFileInfo(lstatAt: registry)?.isRegularFile == true,
               let text = try? String(contentsOf: registry, encoding: .utf8)
-        else { return false }
-        var inMacDriver = false
-        for line in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
-            let trimmed = line.hasSuffix("\r") ? line.dropLast() : line
-            if trimmed.hasPrefix("[") {
-                let lower = trimmed.lowercased()
-                inMacDriver = lower == #"[software\\wine\\mac driver]"#
-                    || lower.hasPrefix(#"[software\\wine\\mac driver] "#)
-            } else if inMacDriver, trimmed.lowercased().hasPrefix(#""retinamode"="#) {
-                return trimmed.lowercased().contains(#"="y""#)
+        else { return (false, true) }
+        var result = (retina: false, rawMouse: true)
+        var inDriver = false
+        for line in text.split(whereSeparator: \.isNewline) {
+            if line.hasPrefix("[") {
+                if inDriver { break }
+                inDriver = line.lowercased().hasPrefix(#"[software\\wine\\mac driver]"#)
+            } else if inDriver {
+                let lower = line.lowercased()
+                if lower.hasPrefix(#""retinamode"="#) { result.retina = lower.contains(#"="y""#) }
+                if lower.hasPrefix(#""usegcmouse"="#) { result.rawMouse = lower.contains(#"="y""#) }
             }
         }
-        return false
+        return result
     }
 }
 
 public extension DisplayOptions {
-    /// Conservative defaults for first launch. Saved user settings always win.
-    static func recommended(memory: UInt64, graphicsBudget: UInt64? = nil) -> Self {
+    /// Conservative starting points, not measured frame rates.
+    static func recommended(memory: UInt64, graphicsBudget: UInt64? = nil,
+                            chip: String = "", refreshHz: Int = 60) -> Self {
         let constrained = graphicsBudget.map { $0 > 0 && $0 <= (6 << 30) } ?? false
-        return constrained || memory <= (8 << 30)
-            ? Self(retina: .off, frameRateLimit: 60)
-            : Self(frameRateLimit: 60, limitOnBatteryOnly: true)
+        if constrained || memory <= (8 << 30) {
+            return Self(retina: .off, frameRateLimit: 60)
+        }
+        guard chip.hasPrefix("Apple M") else {
+            return Self(frameRateLimit: 60, limitOnBatteryOnly: true)
+        }
+        let premium = [" Pro", " Max", " Ultra"].contains { chip.contains($0) }
+        let early = chip == "Apple M1" || chip == "Apple M2"
+        let target = premium ? 120 : early ? 60 : 90
+        let cap = [120, 90, 60, 40, 30].first { $0 <= min(target, refreshHz) } ?? 60
+        return Self(retina: early ? .off : .automatic, frameRateLimit: cap)
     }
 }

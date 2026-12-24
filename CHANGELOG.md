@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- Add chip-aware Retina and FPS presets, raw mouse input, DXVK cursor sizing, shader caching and frame pacing. Bound launch log reads and avoid copying the entire executable for version labels.
+
+
 ## [0.3.0]
 
 - Fix the server editor build and refresh mod status after changes. Keep launch controls locked while detecting or stopping Wine.

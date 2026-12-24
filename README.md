@@ -15,6 +15,9 @@ Test with a copy of your game folder. Third-party mods and addons can execute co
 
 ## Features
 
+In Display, new installations choose Retina and an FPS cap from the Metal device name, memory budget and screen refresh rate. Existing users can apply recommendations manually. Raw mouse input defaults on for compatible clients. Select DXVK for shader and pipeline caching, frame pacing and 1×–3× hardware cursor scaling. Enable Hardware cursor in Tweaks. Metal manages its own caches. Relaunch the game after changing settings.
+
+
 - **Same clean dark-glass layout as OctoMac:** 214 pt left sidebar (`Play`, `Addons`, `Mods`, `Patches`, `Tweaks`, `Display`, `Settings`, `Server`, `Diagnostics`, `About`) with `Friz Quadrata` / `Cinzel` typography, `⌘1`–`⌘0` shortcuts, `Addons (N)` update badge, and compact mode below 705 pt.
 - **Your client, your server:** Import an existing local client folder (read-only registration or verified copy, external SSD supported) or install from a user-supplied ZIP archive with Zip Slip, symlink, and zip-bomb pre-flight checks.
 - **Zero OctoWoW game coupling:** No OctoWoW client downloads, manifests, automatic game updates, executable replacements, `oldClientArchives` deletions (`patch-6.mpq` / `patch-7.mpq` collision eliminated), `OctoSite` hidden WebKit scraping, or Project Reforged default packs.

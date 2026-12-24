@@ -70,9 +70,13 @@ public enum ClientInspector {
         }
 
         let exeInfo = try PEInspector.inspect(fileAt: wowExeURL)
-        let exeBytes = [UInt8](try Data(contentsOf: wowExeURL, options: .mappedIfSafe))
-        let verStr = PEInspector.readASCII(at: 0x437C04, maxLength: 6, in: exeBytes)
-        let buildStr = PEInspector.readASCII(at: 0x437BFC, maxLength: 4, in: exeBytes)
+        // Only the ten bytes around the two legacy version fields are needed here.
+        let executable = try FileHandle(forReadingFrom: wowExeURL)
+        defer { try? executable.close() }
+        try executable.seek(toOffset: 0x437BFC)
+        let fields = Array(try executable.read(upToCount: 14) ?? Data())
+        let verStr = PEInspector.readASCII(at: 8, maxLength: 6, in: fields)
+        let buildStr = PEInspector.readASCII(at: 0, maxLength: 4, in: fields)
         let decision = ExeSignatureGate.evaluate(sha256: exeInfo.sha256, fileSize: exeInfo.fileSize)
 
         let fm = FileManager.default
