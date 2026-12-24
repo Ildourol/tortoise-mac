@@ -805,7 +805,7 @@ final class LauncherModel {
         refreshDiagnostics()
         let text = diagnostics?.formatted() ?? "No diagnostics available."
         let panel = NSSavePanel()
-        panel.nameFieldString = "Tortoise-diagnostics.txt"
+        panel.nameFieldStringValue = "Tortoise-diagnostics.txt"
         panel.allowedContentTypes = [.plainText]
         if panel.runModal() == .OK, let url = panel.url {
             do {
