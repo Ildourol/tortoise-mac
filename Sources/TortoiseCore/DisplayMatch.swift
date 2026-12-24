@@ -220,8 +220,9 @@ public extension GameLauncher {
 
 public extension DisplayOptions {
     /// Conservative defaults for first launch. Saved user settings always win.
-    static func recommended(memory: UInt64) -> Self {
-        memory <= 8 * 1024 * 1024 * 1024
+    static func recommended(memory: UInt64, graphicsBudget: UInt64? = nil) -> Self {
+        let constrained = graphicsBudget.map { $0 > 0 && $0 <= (6 << 30) } ?? false
+        return constrained || memory <= (8 << 30)
             ? Self(retina: .off, frameRateLimit: 60)
             : Self(frameRateLimit: 60, limitOnBatteryOnly: true)
     }

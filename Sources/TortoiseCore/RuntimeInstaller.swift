@@ -51,7 +51,7 @@ public enum RuntimeError: Error, Equatable, LocalizedError {
         case .rosettaMissing:
             "Rosetta 2 isn't installed. Install it with: softwareupdate --install-rosetta --agree-to-license"
         case .fexUnsupported(let version):
-            "The experimental FEX runtime needs macOS 26.5 or later (detected macOS \(version)). Use Rosetta 2 instead."
+            "The experimental FEX runtime needs macOS 26.5 or later (detected macOS \(version)). For macOS 15 through 26.4, use Tortoise v0.1.1."
         case .prefixFailed(let output):
             "Setting up the Wine prefix failed: \(output.suffix(400))"
         case .gameDidNotStart(let log):
@@ -108,7 +108,6 @@ public struct RuntimeInstaller: Sendable {
 
     static let dxvkHash = "2a8f5f76a0332665623c96bef0669f5a8ca2de55297f76cf0fcb00951f1ddfab"
     private var fexDirectory: URL { paths.wineDirectory(for: .fex) }
-    private var fexLoader: URL { fexDirectory.appending(path: "bin/wine", directoryHint: .notDirectory) }
     private var fexMarker: URL { fexDirectory.appending(path: ".sha256", directoryHint: .notDirectory) }
 
     public var wineInstalled: Bool {
@@ -173,7 +172,7 @@ public struct RuntimeInstaller: Sendable {
         kitFiles.filter(kitFileInstalled)
     }
 
-    public func isInstalled(runtime: WineRuntime = .rosetta, requiringKit: Bool = false) -> Bool {
+    public func isInstalled(runtime: WineRuntime = .fex, requiringKit: Bool = false) -> Bool {
         switch runtime {
         case .rosetta:
             guard wineInstalled else { return false }
@@ -185,7 +184,7 @@ public struct RuntimeInstaller: Sendable {
 
     /// Bytes still needed to download for the requested runtime and kit selection.
     public func downloadSize(
-        runtime: WineRuntime = .rosetta,
+        runtime: WineRuntime = .fex,
         includeKit: Bool = true,
         reusing candidates: [URL] = []
     ) -> Int64 {

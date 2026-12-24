@@ -282,9 +282,9 @@ struct RuntimeCommand: AsyncParsableCommand {
             }
             try RuntimeInstaller.validateHost(for: selected)
             let installer = RuntimeInstaller()
-                try await installer.installFEX { progress in
-                    print("\(progress.step): \(progress.bytesDone)/\(progress.bytesTotal)")
-                }
+            try await installer.installFEX { progress in
+                print("\(progress.step): \(progress.bytesDone)/\(progress.bytesTotal)")
+            }
             print("Installed \(selected.displayName).")
         }
     }
@@ -315,7 +315,7 @@ struct RuntimeCommand: AsyncParsableCommand {
                 clearWDBBeforeLaunch: false,
                 serverProfile: nil
             )
-            let prepared = try launcher.prepareClient(root, options: opts)
+            let prepared = try launcher.prepareClient(root, options: opts, dryRun: true)
             let display = DisplayOptions(frameRateLimit: fps)
             let plan = launcher.plan(for: root, client: prepared, x87: .none, metalHUD: metalHud, display: display, onBattery: battery)
             print("Executable: \(plan.executable.path(percentEncoded: false))")

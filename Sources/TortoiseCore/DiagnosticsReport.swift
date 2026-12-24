@@ -4,10 +4,7 @@ import Foundation
 public struct DiagnosticsSnapshot: Sendable, Equatable {
     public let launcherVersion: String
     public let capabilities: HostPlatform.CapabilityReport
-    public let wineRosettaInstalled: Bool
     public let wineFexInstalled: Bool
-    public let installedKitFiles: [String]
-    public let rosettaPrefixReady: Bool
     public let fexPrefixReady: Bool
     public let clientSummary: String?
     public let redactedLogTail: String
@@ -18,7 +15,6 @@ public struct DiagnosticsSnapshot: Sendable, Equatable {
         namesToRedact: [String] = []
     ) -> DiagnosticsSnapshot {
         let installer = RuntimeInstaller(paths: paths)
-        let rosettaLauncher = GameLauncher(paths: paths, runtime: .rosetta)
         let fexLauncher = GameLauncher(paths: paths, runtime: .fex)
 
         var summary: String?
@@ -36,14 +32,11 @@ public struct DiagnosticsSnapshot: Sendable, Equatable {
             }
         }
 
-        let rawTail = rosettaLauncher.logTail(lines: 40)
+        let rawTail = fexLauncher.logTail(lines: 40)
         return DiagnosticsSnapshot(
             launcherVersion: LauncherIdentity.version,
             capabilities: HostPlatform.currentCapabilities,
-            wineRosettaInstalled: installer.wineInstalled,
             wineFexInstalled: installer.fexInstalled,
-            installedKitFiles: installer.installedKitFiles().map(\.name),
-            rosettaPrefixReady: rosettaLauncher.prefixReady,
             fexPrefixReady: fexLauncher.prefixReady,
             clientSummary: summary.map { LogRedactor.redact($0, namesToRedact: namesToRedact) },
             redactedLogTail: LogRedactor.redact(rawTail, namesToRedact: namesToRedact)
@@ -53,10 +46,8 @@ public struct DiagnosticsSnapshot: Sendable, Equatable {
     public func formatted() -> String {
         var lines: [String] = [
             "Tortoise \(launcherVersion)",
-            "Apple Silicon: \(capabilities.isAppleSilicon) | macOS: \(capabilities.macOSVersion) | Rosetta 2: \(capabilities.rosettaInstalled) | FEX supported: \(capabilities.fexSupported)",
-            "Wine r17 (Rosetta 2): \(wineRosettaInstalled) (prefix ready: \(rosettaPrefixReady))",
+            "Apple Silicon: \(capabilities.isAppleSilicon) | macOS: \(capabilities.macOSVersion) | FEX supported: \(capabilities.fexSupported)",
             "Wine r18 (FEX, experimental): \(wineFexInstalled) (prefix ready: \(fexPrefixReady))",
-            "Kit files installed: \(installedKitFiles.isEmpty ? "none" : installedKitFiles.joined(separator: ", "))",
         ]
         if let clientSummary {
             lines.append("\nClient:\n\(clientSummary)")

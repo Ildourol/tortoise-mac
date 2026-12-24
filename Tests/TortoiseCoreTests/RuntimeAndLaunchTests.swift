@@ -311,3 +311,19 @@ func liveFEXSetup() async throws {
     try await launcher.ensurePrefix()
     #expect(launcher.prefixReady)
 }
+
+@Test("Planning FEX DXVK preserves client files and respects the graphics budget")
+func previewRenderer() throws {
+    let dir = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try TestSupport.makeSyntheticClient(in: dir)
+    let cache = try TestSupport.writeFile("WDB/test.wdb", content: Data([1]), in: dir)
+    let launcher = GameLauncher(paths: LauncherPaths(root: dir))
+    let options = LaunchOptions(renderer: .dxvk, clearWDBBeforeLaunch: true)
+    let prepared = try launcher.prepareClient(dir, options: options, dryRun: true)
+    #expect(prepared.renderer == .dxvk)
+    #expect(SafeFileInfo(lstatAt: dir.appending(path: "d3d9.dll")) == nil)
+    #expect(try Data(contentsOf: cache) == Data([1]))
+    let display = DisplayOptions.recommended(memory: 16 << 30, graphicsBudget: 5 << 30)
+    #expect(display.retina == .off)
+}

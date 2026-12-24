@@ -268,7 +268,7 @@ public struct GameLauncher: Sendable {
 
     // MARK: - Client Preparation (Clean Vanilla Default)
 
-    public func prepareClient(_ clientRoot: URL, options: LaunchOptions = LaunchOptions()) throws -> PreparedClient {
+    public func prepareClient(_ clientRoot: URL, options: LaunchOptions = LaunchOptions(), dryRun: Bool = false) throws -> PreparedClient {
         let root = clientRoot.standardizedFileURL
         var notes: [String] = []
 
@@ -288,7 +288,7 @@ public struct GameLauncher: Sendable {
         }
 
         // 2. Apply and verify server profile (realmlist.wtf + WTF/Config.wtf realmList) with backups.
-        if let profile = options.serverProfile {
+        if !dryRun, let profile = options.serverProfile {
             let result = try RealmlistManager.apply(profile, to: root)
             if result.backedUpOriginalRealmlist || result.backedUpOriginalConfig {
                 notes.append("Backed up original realmlist/Config.wtf into \(LauncherIdentity.clientStateFolderName)/backups/.")
@@ -303,7 +303,7 @@ public struct GameLauncher: Sendable {
         }
 
         // 3. Optional WDB cache clear (symlink-safe).
-        let cache: PreparedClient.Cache = options.clearWDBBeforeLaunch ? Self.clearCache(in: root) : .skipped
+        let cache: PreparedClient.Cache = !dryRun && options.clearWDBBeforeLaunch ? Self.clearCache(in: root) : .skipped
         if case .notCleared(let why) = cache {
             notes.append("WDB cache could not be cleared: \(why)")
         }
@@ -318,7 +318,7 @@ public struct GameLauncher: Sendable {
 
         // Only explicit DXVK selection can add a DLL to the client.
         if runtime == .fex {
-            if options.renderer == .dxvk {
+            if options.renderer == .dxvk && !dryRun {
                 let target = try SafeFS.containedURL(for: "d3d9.dll", in: root)
                 if SafeFileInfo(lstatAt: target) == nil {
                     let source = try SafeFS.containedURL(for: "dxvk32.dll", in: wineDirectory)

@@ -172,7 +172,10 @@ final class LauncherModel {
         self.clearWDBBeforeLaunch = defaults.object(forKey: Keys.clearWDB) as? Bool ?? false
         self.metalHUD = defaults.bool(forKey: Keys.metalHUD)
         self.displayOptions = defaults.data(forKey: Keys.displayOptions)
-            .flatMap { try? JSONDecoder().decode(DisplayOptions.self, from: $0) } ?? DisplayOptions.recommended(memory: ProcessInfo.processInfo.physicalMemory)
+            .flatMap { try? JSONDecoder().decode(DisplayOptions.self, from: $0) } ?? DisplayOptions.recommended(
+                memory: ProcessInfo.processInfo.physicalMemory,
+                graphicsBudget: MTLCreateSystemDefaultDevice()?.recommendedMaxWorkingSetSize
+            )
         self.favoriteAddons = defaults.data(forKey: Keys.favoriteAddons).map(FavoriteAddon.list(from:)) ?? []
         self.checkLauncherUpdates = defaults.bool(forKey: Keys.checkLauncherUpdates)
         self.releaseFeedURLString = defaults.string(forKey: Keys.releaseFeedURL) ?? ""
