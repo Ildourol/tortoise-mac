@@ -172,8 +172,11 @@ func copySafety() throws {
     try TestSupport.makeSyntheticClient(in: source)
     let other = root.appending(path: "other")
     let marker = try TestSupport.writeFile("WoW.exe", content: Data([7]), in: other)
-    for target in [root, source, source.appending(path: "copy"), other] {
+    let alias = root.appending(path: "alias")
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: source)
+    for target in [root, source, source.appending(path: "copy"), alias.appending(path: "nested/new"), other] {
         #expect(throws: ClientImporterError.invalidDestination) { _ = try ClientImporter.copyClient(from: source, to: target) }
     }
+    #expect(!FileManager.default.fileExists(atPath: source.appending(path: "copy").path))
     #expect(try Data(contentsOf: marker) == Data([7]))
 }

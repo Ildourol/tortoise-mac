@@ -11,6 +11,7 @@ struct PlayView: View {
     @State private var statusTask: Task<Void, Never>?
     @Environment(LauncherModel.self) private var model
     @State private var showingWarnings = false
+    @State private var confirmRegistration = false
     @State private var choosingFolder = false
     /// The page's size. The layout follows it, not what happens to fit: a scroll bar coming and
     /// going would otherwise switch the layout back and forth.
@@ -71,6 +72,9 @@ struct PlayView: View {
             statusError = nil
             pageIndex = 0
         }
+        .confirmationDialog("Save the current files as the integrity baseline?", isPresented: $confirmRegistration, titleVisibility: .visible) {
+            Button("Register in Place") { Task { await model.importInPlace() } }
+        } message: { Text("This replaces the previous local baseline. It does not verify the publisher.") }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
                 Task { await model.chooseClientFolder(url) }
@@ -415,7 +419,7 @@ struct PlayView: View {
             default:
                 Menu("Client") {
                     Button("Choose Folder…") { choosingFolder = true }
-                    Button("Import in Place") { Task { await model.importInPlace() } }
+                    Button("Register in Place…") { confirmRegistration = true }
                         .disabled(model.clientFolder == nil)
                     Button("Show Log") { model.showLaunchLog() }
                     Button("Diagnostics") { selection = .diagnostics }
@@ -427,7 +431,7 @@ struct PlayView: View {
                         Button("Verify Files") { Task { await model.verifyClientIntegrity() } }
                             .disabled(isBusy)
                     } else {
-                        Button("Import") { Task { await model.importInPlace() } }
+                        Button("Register…") { confirmRegistration = true }
                             .disabled(isBusy)
                             .help("Record checksums so Verify Files can check the client later.")
                     }

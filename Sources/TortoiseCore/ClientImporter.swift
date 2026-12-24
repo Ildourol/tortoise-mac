@@ -45,14 +45,34 @@ public enum ClientImporter {
     ) throws -> ImportResult {
         let srcRoot = sourceFolder.standardizedFileURL
         let dstRoot = destinationFolder.standardizedFileURL
-        let src = srcRoot.resolvingSymlinksInPath().path(percentEncoded: false)
-        let dst = dstRoot.resolvingSymlinksInPath().path(percentEncoded: false)
-        guard src != dst, !dst.hasPrefix(src + "/"), !src.hasPrefix(dst + "/") else {
+        // A path may be an alias, may end in a slash, or may not exist yet.
+        // Compare existing ancestors by filesystem identity, not spelling.
+        func contains(_ parent: URL, _ child: URL) throws -> Bool {
+            let fm = FileManager.default
+            guard fm.fileExists(atPath: parent.path) else { return false }
+            let keys: Set<URLResourceKey> = [.fileResourceIdentifierKey]
+            guard let identity = try parent.resourceValues(forKeys: keys).fileResourceIdentifier else {
+                throw ClientImporterError.invalidDestination
+            }
+            var cursor = child
+            while !fm.fileExists(atPath: cursor.path) {
+                guard cursor.pathComponents.count > 1 else { throw ClientImporterError.invalidDestination }
+                cursor.deleteLastPathComponent()
+            }
+            cursor = cursor.resolvingSymlinksInPath()
+            while true {
+                let current = try cursor.resourceValues(forKeys: keys).fileResourceIdentifier
+                if identity.isEqual(current) { return true }
+                if cursor.pathComponents.count <= 1 { return false }
+                cursor.deleteLastPathComponent()
+            }
+        }
+        guard try !contains(srcRoot, dstRoot), try !contains(dstRoot, srcRoot) else {
             throw ClientImporterError.invalidDestination
         }
         if let info = SafeFileInfo(lstatAt: dstRoot) {
             guard info.isDirectory, !info.isSymlink,
-                  try FileManager.default.contentsOfDirectory(atPath: dst).allSatisfy({ $0 == ".DS_Store" })
+                  try FileManager.default.contentsOfDirectory(atPath: dstRoot.path).allSatisfy({ $0 == ".DS_Store" })
             else { throw ClientImporterError.invalidDestination }
         }
 
