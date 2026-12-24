@@ -64,3 +64,11 @@ struct ServerAndRealmlistTests {
         #expect(restoredCfg == originalCfg)
     }
 }
+
+@Test("Realm status requires an explicit online flag and plausible counts")
+func statusDocument() throws {
+    let report = try RealmSnapshot.decode(Data(#"{"online":true,"players":42,"announcement":"Welcome"}"#.utf8))
+    #expect(report.online && report.players == 42)
+    #expect(throws: URLError.self) { try RealmSnapshot.decode(Data(#"{"online":true,"players":-1}"#.utf8)) }
+    #expect(throws: URLError.self) { try RealmSnapshot.decode(Data(repeating: 0, count: 65537)) }
+}

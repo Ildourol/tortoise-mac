@@ -80,7 +80,10 @@ struct AddonsView: View {
             .frame(maxHeight: .infinity)
         }
         .navigationTitle("Addons")
-        .task { await model.loadAddons() }
+        .task {
+            await model.loadAddons()
+            if model.installedAddons.isEmpty { tab = .browse }
+        }
         .sheet(item: $gitURL) { GitURLSheet(purpose: $0) }
         .sheet(isPresented: $showRepos) { CustomReposSheet() }
         .sheet(item: $info) { AddonInfoSheet(entry: $0) }
@@ -142,8 +145,9 @@ struct AddonsView: View {
             ContentUnavailableView {
                 Label("No addons yet", systemImage: "puzzlepiece.extension")
             } description: {
-                Text("Install an addon from its HTTPS git URL, or configure a custom repository in Repositories…")
+                Text("Browse the starter collection or add a custom catalog in Repositories…")
             } actions: {
+                Button("Browse Addons") { tab = .browse }
                 Button("Install from URL…") { gitURL = .install }
                     .disabled(!model.gitAvailable)
                 Button("Repositories…") { showRepos = true }

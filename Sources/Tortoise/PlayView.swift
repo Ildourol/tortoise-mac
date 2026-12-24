@@ -5,6 +5,9 @@ import TortoiseCore
 struct PlayView: View {
     @Binding var selection: SidebarItem
     @State private var pageIndex = 0
+    @State private var snapshot: RealmSnapshot?
+    @State private var checking = false
+    @State private var statusError: String?
     @Environment(LauncherModel.self) private var model
     @State private var choosingFolder = false
     /// The page's size. The layout follows it, not what happens to fit: a scroll bar coming and
@@ -58,6 +61,11 @@ struct PlayView: View {
             actionBar
         }
         .navigationTitle("Play")
+        .onChange(of: model.selectedServer) { _, _ in
+            snapshot = nil
+            statusError = nil
+            pageIndex = 0
+        }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
                 Task { await model.chooseClientFolder(url) }
@@ -281,7 +289,7 @@ struct PlayView: View {
                     Button(model.addonBusy ? "Checking…" : "Check Updates") { Task { await model.checkAddonUpdates() } }
                         .disabled(model.addonBusy)
                 } else {
-                    Button("Browse Addons") { selection = .addons }
+                    Button("Addons") { selection = .addons }
                 }
             }
             .padding(16).glassPanel(cornerRadius: 16)
@@ -297,6 +305,30 @@ struct PlayView: View {
                 Spacer()
                 Button("Manage") { selection = .server }.buttonStyle(.themeLink)
             }
+            if let server = model.selectedServer, server.statusEndpoint != nil {
+                HStack {
+                    if let snapshot {
+                        Text(snapshot.online ? "Online" : "Offline").foregroundStyle(snapshot.online ? Theme.good : Theme.warning)
+                        if let players = snapshot.players { Text("\(players) players") }
+                    }
+                    Button(checking ? "Checking…" : "Check status") {
+                        checking = true
+                        statusError = nil
+                        snapshot = nil
+                        pageIndex = 0
+                        Task {
+                            defer { checking = false }
+                            do {
+                                let result = try await RealmSnapshot.fetch(server)
+                                if server == model.selectedServer { snapshot = result; pageIndex = 0 }
+                            } catch {
+                                if server == model.selectedServer { statusError = error.localizedDescription }
+                            }
+                        }
+                    }.disabled(checking)
+                }
+                if let statusError { Text(statusError).font(.caption).foregroundStyle(Theme.warning) }
+            }
             Text(model.selectedServer != nil || model.realmlistAudit?.hasOctoOverride == true
                  ? auditDescription : "Choose a profile to override the client’s login address.")
                 .font(.callout).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
@@ -306,13 +338,14 @@ struct PlayView: View {
     }
 
     private var news: some View {
-        let slides: [(String, String, SidebarItem)] = [
+        let notices: [(String, String, SidebarItem)] = snapshot?.announcement.map { [("Realm news", $0, .server)] } ?? []
+        let slides: [(String, String, SidebarItem)] = notices + [
             ("Addon library", "\(model.installedAddons.count) installed · \(model.favoriteAddons.count) favorites. Browse community addons and manage repositories.", .addons),
             ("Optional mods", "Review verified releases, load order and your local DLLs before changing the client.", .mods),
             ("Custom patches", "\(model.patches.count) managed · \(model.patchConflicts.count) conflicts. Review local archives and backups.", .patches),
             ("Launch profile", launchSummaryText, .tweaks)
         ]
-        let slide = slides[pageIndex]
+        let slide = slides[pageIndex % slides.count]
         return VStack(alignment: .leading, spacing: 9) {
             HStack {
                 PanelTitle("What's New")

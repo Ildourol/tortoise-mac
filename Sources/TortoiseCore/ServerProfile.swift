@@ -111,3 +111,45 @@ public struct ServerProfileStore: Sendable {
         try encoder.encode(profiles).write(to: fileURL, options: .atomic)
     }
 }
+
+/// Optional status document supplied by the selected server operator.
+public struct RealmSnapshot: Sendable, Decodable {
+    public let online: Bool
+    public let players: Int?
+    public let announcement: String?
+
+    public static func decode(_ data: Data) throws -> Self {
+        guard data.count <= 65536 else { throw URLError(.dataLengthExceedsMaximum) }
+        let value = try JSONDecoder().decode(Self.self, from: data)
+        guard (value.players ?? 0) >= 0, (value.announcement?.count ?? 0) <= 500 else {
+            throw URLError(.cannotParseResponse)
+        }
+        return value
+    }
+
+    public static func fetch(_ profile: ServerProfile) async throws -> Self {
+        try profile.validate()
+        guard let url = profile.statusEndpoint, url.user == nil, url.password == nil else {
+            throw URLError(.badURL)
+        }
+        let session = URLSession(configuration: .ephemeral, delegate: NoStatusRedirects(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (bytes, response) = try await session.bytes(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < 65536 else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(byte)
+        }
+        return try decode(data)
+    }
+}
+
+private final class NoStatusRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}

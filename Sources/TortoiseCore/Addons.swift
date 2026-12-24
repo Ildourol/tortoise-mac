@@ -727,6 +727,10 @@ public enum Addons {
         if let branch { arguments += ["--branch", branch] }
         arguments += ["--", address, folder.path(percentEncoded: false)]
         try await runGit(arguments, "Downloading the addon", timeout: .seconds(300))
+        try validateCheckout(at: folder)
+    }
+
+    private static func validateCheckout(at folder: URL) throws {
         guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else { throw AddonError.noToc }
         for case let file as URL in files {
             if SafeFileInfo(lstatAt: file)?.isSymlink == true { throw SafeFSError.symlinkDetected(file.lastPathComponent) }

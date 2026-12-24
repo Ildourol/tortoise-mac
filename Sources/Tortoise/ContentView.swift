@@ -87,7 +87,7 @@ private struct Sidebar: View {
     @State private var height: CGFloat = 0
 
     /// A short window gets a smaller crest and tighter rows, so the footer stays in view.
-    private var compact: Bool { height > 0 && height < 725 }
+    private var compact: Bool { height > 0 && height < 705 }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -95,7 +95,7 @@ private struct Sidebar: View {
             VStack(spacing: compact ? 3 : 5) {
                 ForEach(Array(SidebarItem.allCases.enumerated()), id: \.element) { index, item in
                     Button { selection = item } label: {
-                        Label(item.title, systemImage: item.systemImage)
+                        Label(item == .addons && !model.addonUpdates.isEmpty ? "Addons (\(model.addonUpdates.count))" : item.title, systemImage: item.systemImage)
                     }
                     .buttonStyle(SidebarRowStyle(isSelected: item == selection, height: compact ? 32 : 39))
                     .keyboardShortcut(KeyEquivalent(Character(String((index + 1) % 10))), modifiers: .command)

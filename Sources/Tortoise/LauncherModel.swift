@@ -55,7 +55,14 @@ final class LauncherModel {
     // MARK: - Core State
 
     var clientFolder: URL? {
-        didSet { defaults.set(clientFolder?.path(percentEncoded: false), forKey: Keys.clientFolder) }
+        didSet {
+            defaults.set(clientFolder?.path(percentEncoded: false), forKey: Keys.clientFolder)
+            if clientFolder != oldValue {
+                addonUpdates = []
+                addonMessage = nil
+                addonError = nil
+            }
+        }
     }
     var inspection: ClientInspectionReport?
     var health: ClientHealth = .noFolder
@@ -597,9 +604,6 @@ final class LauncherModel {
     }
 
     func loadAddons() async {
-        addonUpdates = []
-        addonError = nil
-        addonMessage = nil
         gitAvailable = await Addons.gitAvailable()
         if let folder = clientFolder {
             installedAddons = Addons.installed(in: folder)
