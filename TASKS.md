@@ -121,7 +121,9 @@ Legend: `[x]` Done · `[ ]` Pending · `[!]` Blocked / Needs user input or Apple
 ### Optional Clean-Room Additions (Inspired by `upstream/wowsilicon` @ `2d383ff`, zero GPL-3.0 code copy)
 - [ ] **P6-W01** Fix `macos-15` Swift 6 CI compiler errors (`Addons.swift:460` `public static let https`, `GameLauncher.swift:93` `.unknownBinary(sha256:size:)`) and verify green `v0.1.0` DMG release.
 - [ ] **P6-W02** Verify the arm64 DMG on physical Apple Silicon after CI packaging, including launch, Rosetta, optional FEX, and Metal HUD.
+- [ ] **P6-W03** Confirm mounted DMG and ZIP checks on the default branch and verify release downloads.
 - [ ] **P6-W02** Add clean-room **Option-as-Alt** toggle (`LeftOptionIsAlt` / `RightOptionIsAlt` under `HKCU\Software\Wine\Mac Driver`).
+- [ ] **P6-W03** Confirm mounted DMG and ZIP checks on the default branch and verify release downloads.
 - [ ] **P6-W03** Add clean-room **`dxvk.conf` (`d3d9.enlargeHardwareCursor`) & `mtld3d.conf` (`cursor.scale`, HDR)** generator for crisp Retina cursors.
 - [ ] **P6-W04** Expose **Spatial Audio & Audio Normalization** toggles writing control files (already wired in `GameLauncher.swift:508-513`).
 - [ ] **P6-W05** Add **custom `KEY=VALUE` env-var editor** (stripping protected keys) and **Wine bottle path safety guard** (reject `/`, `~`, system dirs).

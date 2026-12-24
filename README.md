@@ -19,7 +19,7 @@ Standalone, open-source Apple Silicon macOS launcher for running your own clean 
 
 ## Download (DMG / ZIP)
 
-Pre-built Apple Silicon binaries are built automatically by GitHub Actions on `macos-15` when a release tag (`v*`) is pushed:
+Pre-built Apple Silicon binaries are built automatically by GitHub Actions on `macos-15-intel` with an explicit arm64 target when a release tag (`v*`) is pushed:
 
 1. Download **`Tortoise-<version>-macOS-arm64.dmg`** (and optionally `.sha256`) from **[Releases](https://github.com/Ildourol/tortoise-mac/releases)**.
 2. Open the DMG and drag **Tortoise.app** to **Applications**.
@@ -85,7 +85,7 @@ swift run tortoise launch "/path/to/copy-of-1.18.1-7272" --host <server-ip>
 ├── Tests/TortoiseCoreTests/      # Offline Swift Testing suites
 ├── assets/                       # MIT-licensed icons, emblem, vista art, and Cinzel font (OFL 1.1)
 ├── scripts/                      # build-app.sh, make-signing-cert.sh, package-release.sh
-├── .github/workflows/release.yml # Automatic macOS-15 test, DMG/ZIP build, and tag release workflow
+├── .github/workflows/release.yml # Automatic macOS test, DMG/ZIP build, and tag release workflow
 ├── docs/                         # Architecture, compatibility matrix, security, runtime, roadmap docs
 └── agents/                       # Agent operating guides
 ```

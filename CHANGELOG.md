@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Release build and archive safety
+- Use the Intel macOS runner by default to cross-compile arm64. Mount the DMG and extract the ZIP on macOS to validate signatures, executable permissions, version and binary contents.
 - Parse Windows line endings in client files and honor explicit CLI none choices for D9VK and WineRosetta.
 - Separate GUI and CLI SwiftPM outputs and restore executable script modes. Allow macOS runner selection, target arm64 explicitly, and verify the image and checksums.
 - Reject overflowing ZIP64 offsets, handle infinite compression ratios in diagnostics, and drain extraction errors before waiting for ditto.
