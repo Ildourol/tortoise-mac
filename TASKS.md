@@ -133,3 +133,5 @@ Legend: `[x]` Done · `[ ]` Pending · `[!]` Blocked / Needs user input or Apple
 - [ ] Verify first Play, DXVK, cursor size, Metal HUD and frame times on macOS 26.5+ without Rosetta.
 ## 0.2.1
 - [ ] Verify actual gameplay, performance and cursor sizing on Apple Silicon using a compatible local client.
+## 0.3.0
+- [ ] Verify optional mods and settings with a real Turtle 1.18.1 client on an authorized server. Do not advertise in-game compatibility based on file checks.

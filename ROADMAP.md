@@ -86,3 +86,5 @@ Phased plan for building the standalone, open-source macOS launcher based on Oct
 Test gameplay on Apple Silicon before promoting 0.2.0 to stable.
 ## 0.2.1
 Validate recovery and prefix initialization before gameplay benchmarks.
+## Community preview
+Test server status, addon compatibility and optional DLL loading independently from the installation checks.

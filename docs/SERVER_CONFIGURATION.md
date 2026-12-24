@@ -72,3 +72,13 @@ Replaces `RealmStatusMonitor.swift` / `RealmStatus.swift`:
 - [x] `WTF/Config.wtf` keys verified: contains **`SET realmList "<host>"`** AND **`SET realmName "Tortoise WoW"`** (plus lowercase `SET farclip "500.000000"`). `RealmlistManager` must therefore audit/update **both** `realmlist.wtf` **and** `WTF/Config.wtf` `realmList`!
 - [x] Clean client has **no** `mods/OctoLogin.dll`, `VanillaFixes.exe`, or custom realm redirect DLLs (`twloader.dll` and `twdiscord.dll` are present; `dlls.txt` contains `twdiscord.dll`).
 - [ ] Confirm on MacBook Air M4 whether client accepts `host:port` syntax when a non-default `authPort` is specified.
+
+## Optional Play dashboard
+
+Set the profile's Status Endpoint and select Check status on Play. The launcher requests the configured URL only when asked. Use HTTPS or the explicit local-network HTTP option. Redirects and credentials in URLs are refused. Respond with HTTP 200 and a JSON object up to 64 KiB.
+
+```json
+{"online":true,"players":42,"announcement":"Welcome to the realm."}
+```
+
+Only online is required. Players must be a nonnegative integer and announcements are limited to 500 characters. A fetch error means status is unknown. The realmlist indicator checks configuration separately from availability.

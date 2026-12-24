@@ -2,6 +2,15 @@
 
 Standalone, open-source Apple Silicon macOS launcher for running your own clean **Turtle WoW 1.18.1** client against your own server — derived from [OctoMac](https://gitlab.com/noinstances/octomac) (`v0.1.17`, commit `248bb41`) and referencing [WoWSilicon](https://github.com/WoWSilicon/WoWSilicon), with OctoWoW game-service dependencies removed.
 
+
+## Community preview (0.3.0)
+
+- **Addons** includes pfUI, pfQuest, ShaguTweaks, ShaguPlates and ShaguDPS. With Git installed, the launcher uses shallow checkouts and can check for updates. Without Git, Browse can install these five pinned snapshots. Snapshots do not receive Git updates. Use Repositories for additional catalogs.
+- **Mods** offers optional ClassicAPI, nampower and Lexara. Install downloads the specified publisher release. Enable edits dlls.txt, with backups in .tortoise/backups/mods. A compatible user-supplied VanillaFixes installation is required to load them. Disable before updating or removing. Go back is available for a previously backed-up recognized release. A verified hash does not establish safety, server approval or compatibility.
+- **Tweaks** edits selected Config.wtf values after backup. It does not patch WoW.exe.
+- **Play** includes shortcuts, Git update checks and optional [server status and news](docs/SERVER_CONFIGURATION.md#optional-play-dashboard). The default server comes from your client or selected profile.
+
+Test with a copy of your game folder. Third-party mods and addons can execute code. Review publisher information and your server rules first.
 ---
 
 ## Features

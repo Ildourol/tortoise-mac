@@ -64,3 +64,9 @@ Upstream `.toc` parsing checks exact `11200` (and treats `nil` as compatible). T
    - Validate `AddonCheckout.isUsableBranch` at favorite creation time (`FavoriteAddons.swift:32-39`).
    - Reject/strip embedded credentials (`user:pass@`) in git URLs.
    - Rollback cleanly if update swap fails partway.
+
+## 0.3.0 audit and verification
+
+The original Browse page depended entirely on user-supplied catalogs. It now includes five starter entries. An existing addon folder is preserved on install, a missing TOC stops updates, and update checks report failed lookups. Interrupted swaps keep the original copy if rollback fails. The CLI and UI share the checks.
+
+Run the offline suite with `swift test`. Run `TORTOISE_LIVE_COMMUNITY=1 swift test --filter liveCommunity` only when testing publisher downloads. This test installs addons and inspects DLLs in a disposable directory and edits a temporary load list. It never executes a DLL. Server policies, in-game behavior, and VanillaFixes compatibility require separate testing.

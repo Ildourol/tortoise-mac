@@ -88,3 +88,11 @@ Record of significant architectural decisions, context, consequences, and open d
 ## 0.2.0 FEX preview (supersedes earlier runtime defaults)
 
 FEX only on Apple Silicon macOS 26.5+. Download the existing pinned WoWSilicon Preview3.3.0 ZIP directly on first Play. No runtime redistribution. Default Metal. Opt-in DXVK 3.1.1 (zlib, dxvk-kosmickrisp/d3d9.dll, 20064716 bytes, SHA-256 2a8f5f76a0332665623c96bef0669f5a8ca2de55297f76cf0fcb00951f1ddfab) uses the included KosmicKrisp driver. Existing client DLLs are preserved.
+
+## 0.3.0 community sources
+
+Use the OctoMac 0.1.17 interface structure and MIT-licensed components while keeping custom server profiles. The Play page displays local feature cards and optionally fetches operator news on demand. No OctoWoW proxy or hardcoded realm is needed. Tweaks writes allowlisted client settings only, because upstream executable offsets have not been verified for 1.18.1.
+
+Use publisher-hosted snapshots for five starter addons on Macs without Git. Verify their size, digest, ZIP structure and top-level TOC before installation. Git remains available for editable checkouts and update discovery. Do not silently replace addon folders. Reject symlinked staging paths. Preserve local changes when rollback or trash fails.
+
+Only offer DLLs explicitly selected from the reviewed list. Download directly from publisher releases, check size and SHA-256 and require an x86 PE32 DLL. Install and enable are separate. No runtime injection by the launcher. No replacement of unfamiliar DLLs. License and provenance details are in THIRD_PARTY_NOTICES.md. Each new digest needs review.

@@ -80,3 +80,15 @@ None of these are bundled in the repository or enabled by default for Turtle WoW
 ## 0.2.0 FEX preview (supersedes earlier runtime defaults)
 
 FEX only on Apple Silicon macOS 26.5+. Download the existing pinned WoWSilicon Preview3.3.0 ZIP directly on first Play. No runtime redistribution. Default Metal. Opt-in DXVK 3.1.1 (zlib, dxvk-kosmickrisp/d3d9.dll, 20064716 bytes, SHA-256 2a8f5f76a0332665623c96bef0669f5a8ca2de55297f76cf0fcb00951f1ddfab) uses the included KosmicKrisp driver. Existing client DLLs are preserved.
+
+## Community features in 0.3.0
+
+The dashboard, addon and mod workflows reference noinstances/OctoMac 0.1.17 (248bb41, MIT), in particular PlayView.swift, AddonsView.swift, ModsView.swift, DllMods.swift and ModReleases.swift. The original MIT notice is retained. The launcher does not bundle third-party addons or mod DLLs. Each download is initiated by the user, from the author's public repository.
+
+Starter addons come from https://github.com/shagu (pfUI, pfQuest, ShaguTweaks, ShaguDPS and ShaguPlates). Author licenses and notices stay in the downloaded trees. The archive fallback uses the exact Git revisions, byte counts and SHA-256 values in Sources/TortoiseCore/Community.swift. Git installs use the repository branch and are not pinned snapshots.
+
+Optional Windows DLLs are obtained directly from the following release pages. The reviewed versions, lengths, SHA-256 values and recognized prior hashes are in Community.swift. No executable patches from OctoMac are applied.
+
+- [ClassicAPI v1.26.1](https://github.com/brues-code/ClassicAPI/releases/tag/v1.26.1) by brues-code, GPL-3.0
+- [lexara112 1.1.0](https://github.com/xnobus/lexara112/releases/tag/1.1.0) by Nobus and Aethus, GPL-3.0
+- [nampower v4.6.3](https://github.com/Emyrk/nampower/releases/tag/v4.6.3) by Emyrk, see the upstream repository license. No redistribution rights assumed.
