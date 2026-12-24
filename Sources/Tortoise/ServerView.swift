@@ -241,10 +241,6 @@ private struct ServerEditorSheet: View {
         _allowInsecureLocalStatus = State(initialValue: existing?.allowInsecureLocalStatus ?? false)
     }
 
-    private var isMutatingBusy: Bool {
-        model.activity != .idle || model.gameIsRunning || model.addonBusy || model.patchBusy
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(existing == nil ? "Add Server Profile" : "Edit Server Profile")

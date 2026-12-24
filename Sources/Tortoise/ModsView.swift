@@ -212,7 +212,6 @@ private struct ManagedMods: View {
 
     private func run(_ request: Request) async {
         guard model.clientFolder == folder, model.activity == .idle, !model.gameIsRunning, !model.addonBusy, !model.patchBusy else { return }
-        defer { if model.activity != .idle { model.activity = .idle } }
         let mod = request.mod
         model.activity = .preparing("\(request.action.rawValue) \(mod.name)…")
         message = nil
@@ -230,6 +229,7 @@ private struct ManagedMods: View {
             model.errorMessage = message
         }
         await reload()
+        model.activity = .idle
         await model.refreshClientStatus()
     }
 }

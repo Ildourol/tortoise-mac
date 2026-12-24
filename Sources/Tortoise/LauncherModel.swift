@@ -199,17 +199,20 @@ final class LauncherModel {
         loadAddonRepos()
         refreshRuntimeStatus()
         await refreshClientStatus()
-        await loadAddons()
-        reloadPatches()
-        refreshDiagnostics()
-        if checkLauncherUpdates && !releaseFeedURLString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Task { await checkForLauncherUpdate() }
-        }
+        activity = .inspecting
         let running = await GameLauncher.runtimesRunning(paths: paths)
         if !running.isEmpty {
             gameIsRunning = true
             activity = .playing
             watchRunningWine()
+        } else {
+            activity = .idle
+        }
+        await loadAddons()
+        reloadPatches()
+        refreshDiagnostics()
+        if checkLauncherUpdates && !releaseFeedURLString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Task { await checkForLauncherUpdate() }
         }
     }
 
@@ -376,7 +379,6 @@ final class LauncherModel {
     func uninstallLauncherData(keepServers: Bool) async {
         guard activity == .idle, !gameIsRunning, !addonBusy, !patchBusy else { return }
         activity = .preparing("Removing launcher data…")
-        defer { activity = .idle }
         let folder = clientFolder
         let paths = self.paths
         do {
@@ -403,6 +405,7 @@ final class LauncherModel {
             reloadPatches()
             refreshDiagnostics()
         } catch {
+            activity = .idle
             errorMessage = error.localizedDescription
         }
     }
@@ -591,10 +594,12 @@ final class LauncherModel {
             watchTask?.cancel()
             watchTask = Task {
                 let status = await started.launcherExit.value
+                guard !Task.isCancelled else { return }
                 if started.viaVanillaFixes && status != 0 && !quitRequested {
                     errorMessage = "VanillaFixes exited with status \(status). Check the launch log for details."
                 }
                 await waitUntilWineStops()
+                guard !Task.isCancelled else { return }
                 if !quitRequested, let crash = launcher.crashReport(in: folder, since: startedAt) {
                     errorMessage = crash
                 }
@@ -631,6 +636,7 @@ final class LauncherModel {
         watchTask?.cancel()
         watchTask = Task {
             await waitUntilWineStops()
+            guard !Task.isCancelled else { return }
             gameIsRunning = false
             activity = .idle
         }
