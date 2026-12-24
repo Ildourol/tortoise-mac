@@ -58,11 +58,15 @@ public enum PEInspector {
             throw PEInspectorError.notAPEFile
         }
         let sha = try SafeFS.sha256(ofFileAt: url)
-        let bytes = [UInt8](try Data(contentsOf: url, options: .mappedIfSafe))
-        return try parse(bytes, fileSize: info.size, sha256: sha)
+        let bytes = try Data(contentsOf: url, options: .mappedIfSafe)
+        return try bytes.withUnsafeBytes { try parseBuffer($0, fileSize: info.size, sha256: sha) }
     }
 
     public static func parse(_ bytes: [UInt8], fileSize: Int64? = nil, sha256: String = "") throws -> PEInfo {
+        try bytes.withUnsafeBytes { try parseBuffer($0, fileSize: fileSize, sha256: sha256) }
+    }
+
+    private static func parseBuffer(_ bytes: UnsafeRawBufferPointer, fileSize: Int64?, sha256: String) throws -> PEInfo {
         guard bytes.count >= 0x40, bytes[0] == 0x4D, bytes[1] == 0x5A else { // "MZ"
             throw PEInspectorError.notAPEFile
         }
@@ -130,7 +134,7 @@ public enum PEInspector {
 
     /// Reads an ASCII string at a known file offset strictly bounded inside `bytes` (for reporting only).
     public static func readASCII(at offset: Int, maxLength: Int, in bytes: [UInt8]) -> String? {
-        guard offset >= 0, maxLength > 0, offset + maxLength <= bytes.count else { return nil }
+        guard offset >= 0, maxLength > 0, offset <= bytes.count, maxLength <= bytes.count - offset else { return nil }
         let slice = bytes[offset..<(offset + maxLength)]
         let trimmed = slice.prefix(while: { $0 != 0 })
         guard !trimmed.isEmpty, trimmed.allSatisfy({ (0x20...0x7E).contains($0) }) else { return nil }
@@ -138,7 +142,7 @@ public enum PEInspector {
     }
 
     private static func readFixedFileVersion(
-        _ bytes: [UInt8], optOffset: Int, optSize: Int, isPE32Plus: Bool,
+        _ bytes: UnsafeRawBufferPointer, optOffset: Int, optSize: Int, isPE32Plus: Bool,
         secTableOffset: Int, sectionCount: Int
     ) -> String? {
         // Resource directory entry index 2 (16 bytes into data directories).
@@ -195,7 +199,7 @@ public enum PEInspector {
     }
 
     private static func findDirEntry(
-        _ bytes: [UInt8], baseOff: Int, tableOff: Int, id: UInt32,
+        _ bytes: UnsafeRawBufferPointer, baseOff: Int, tableOff: Int, id: UInt32,
         rvaToOffset: (UInt32) -> Int?
     ) -> Int? {
         guard let named = u16(bytes, at: tableOff + 12),
@@ -214,7 +218,7 @@ public enum PEInspector {
     }
 
     private static func firstDirEntry(
-        _ bytes: [UInt8], baseOff: Int, tableOff: Int,
+        _ bytes: UnsafeRawBufferPointer, baseOff: Int, tableOff: Int,
         rvaToOffset: (UInt32) -> Int?
     ) -> Int? {
         guard let named = u16(bytes, at: tableOff + 12),
@@ -226,17 +230,17 @@ public enum PEInspector {
         return target < bytes.count ? target : nil
     }
 
-    private static func u16(_ b: [UInt8], at i: Int) -> UInt16? {
+    private static func u16(_ b: UnsafeRawBufferPointer, at i: Int) -> UInt16? {
         guard i >= 0, i + 2 <= b.count else { return nil }
         return UInt16(b[i]) | (UInt16(b[i + 1]) << 8)
     }
 
-    private static func u32(_ b: [UInt8], at i: Int) -> UInt32? {
+    private static func u32(_ b: UnsafeRawBufferPointer, at i: Int) -> UInt32? {
         guard i >= 0, i + 4 <= b.count else { return nil }
         return UInt32(b[i]) | (UInt32(b[i + 1]) << 8) | (UInt32(b[i + 2]) << 16) | (UInt32(b[i + 3]) << 24)
     }
 
-    private static func u64(_ b: [UInt8], at i: Int) -> UInt64? {
+    private static func u64(_ b: UnsafeRawBufferPointer, at i: Int) -> UInt64? {
         guard let lo = u32(b, at: i), let hi = u32(b, at: i + 4) else { return nil }
         return UInt64(lo) | (UInt64(hi) << 32)
     }

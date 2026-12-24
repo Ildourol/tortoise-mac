@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0]
+
+- Show inspection warnings on Play and Diagnostics. Add four graphics presets and frame budget summaries. Reuse client inspections and avoid a full executable copy when parsing PE metadata.
+
 - Add chip-aware Retina and FPS presets, raw mouse input, DXVK cursor sizing, shader caching and frame pacing. Bound launch log reads and avoid copying the entire executable for version labels.
 
 

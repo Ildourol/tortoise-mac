@@ -5,10 +5,16 @@ struct DiagnosticsView: View {
     @Environment(LauncherModel.self) private var model
 
     var body: some View {
+        @Bindable var model = model
         VStack(spacing: 0) {
             PageHeader("Diagnostics") {
                 HStack(spacing: 8) {
-                    Button("Refresh") { model.refreshDiagnostics() }
+                    Button("Refresh") {
+                        Task {
+                            await model.refreshClientStatus()
+                            model.refreshDiagnostics()
+                        }
+                    }.disabled(model.activity != .idle)
                     Button("Show Launch Log") { model.showLaunchLog() }
                     Button(model.collectingLogs ? "Exporting…" : "Export Redacted Report…") {
                         model.exportRedactedDiagnostics()
@@ -17,6 +23,23 @@ struct DiagnosticsView: View {
                 }
             }
             Form {
+                Section {
+                    LabeledContent("GPU", value: model.graphicsDevice)
+                    LabeledContent("Maximum display refresh", value: String(model.refreshHz) + " Hz")
+                    Text(model.performanceSummary).textSelection(.enabled)
+                    Toggle("Metal performance HUD", isOn: $model.metalHUD)
+                } header: {
+                    PanelTitle("Next launch")
+                } footer: {
+                    Text("The frame budget is a target. Enable the HUD before launching to see actual FPS and GPU frame time.")
+                }
+                if let report = model.inspection, !report.warnings.isEmpty {
+                    Section {
+                        ForEach(Array(report.warnings.enumerated()), id: \.offset) { _, warning in
+                            Text(warning).textSelection(.enabled)
+                        }
+                    } header: { PanelTitle("Inspection warnings") }
+                }
                 if let diag = model.diagnostics {
                     Section {
                         LabeledContent("Apple Silicon (arm64)", value: diag.capabilities.isAppleSilicon ? "Yes" : "No")

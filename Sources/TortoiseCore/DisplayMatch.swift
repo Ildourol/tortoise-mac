@@ -264,3 +264,42 @@ public extension DisplayOptions {
         return Self(retina: early ? .off : .automatic, frameRateLimit: cap)
     }
 }
+
+public extension DisplayOptions {
+    enum Preset: String, CaseIterable, Sendable {
+        case battery = "Battery · 30 FPS"
+        case balanced = "Balanced · up to 60 FPS"
+        case performance = "Performance · up to 120 FPS"
+        case ultra = "Ultra · native resolution"
+    }
+
+    func applying(_ preset: Preset, refreshHz: Int) -> Self {
+        var result = self
+        let target: Int
+        switch preset {
+        case .battery: target = 30
+        case .balanced: target = 60
+        case .performance, .ultra: target = 120
+        }
+        let ceiling = min(target, refreshHz > 0 ? refreshHz : 60)
+        result.frameRateLimit = [120, 90, 60, 40, 30].first { $0 <= ceiling } ?? 30
+        result.limitOnBatteryOnly = false
+        result.resolution = .matchDisplay
+        result.retina = preset == .battery || preset == .performance ? .off : .automatic
+        result.pacing = preset == .performance ? .responsive : .smooth
+        return result
+    }
+
+    func performanceSummary(renderer: Renderer, onBattery: Bool) -> String {
+        let cap = frameRateLimit(onBattery: onBattery)
+        let budget = cap > 0 ? String(format: "%d FPS · %.2f ms per frame", cap, 1000.0 / Double(cap)) : "Uncapped"
+        let mode = onBattery ? "Battery" : "External power"
+        let input = rawMouse ? "Raw mouse on" : "Raw mouse off"
+        let base = "\(mode) · \(budget) · Retina \(retina.rawValue) · \(input)"
+        guard renderer == .dxvk else { return "Metal · " + base }
+        let latency = pacing == .responsive ? "Low latency" : pacing == .smooth ? "Smooth" : "Driver default"
+        let cache = shaderCache ? "Cache on" : "Cache off"
+        let size = cursor == .automatic ? "auto" : "\(cursor.rawValue)×"
+        return "DXVK · \(base) · \(latency) · \(cache) · Cursor \(size)"
+    }
+}

@@ -132,6 +132,9 @@ Legend: `[x]` Done · `[ ]` Pending · `[!]` Blocked / Needs user input or Apple
 - [ ] Verify first Play, DXVK, cursor size, Metal HUD and frame times on macOS 26.5+ without Rosetta.
 ## 0.2.1
 - [ ] Verify actual gameplay, performance and cursor sizing on Apple Silicon using a compatible local client.
+## 0.4.0
+- [x] Make inspection warnings accessible and add display presets, frame budget diagnostics and regression tests.
+
 ## 0.3.0
 
 - [ ] Measure input latency and frame times on physical Apple Silicon across Metal and DXVK after the display controls update.

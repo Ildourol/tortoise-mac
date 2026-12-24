@@ -10,6 +10,7 @@ struct PlayView: View {
     @State private var statusError: String?
     @State private var statusTask: Task<Void, Never>?
     @Environment(LauncherModel.self) private var model
+    @State private var showingWarnings = false
     @State private var choosingFolder = false
     /// The page's size. The layout follows it, not what happens to fit: a scroll bar coming and
     /// going would otherwise switch the layout back and forth.
@@ -190,9 +191,33 @@ struct PlayView: View {
                     Text(headline.title)
                         .font(Theme.display(25))
                         .foregroundStyle(.white)
-                    Text(headline.detail)
-                        .font(Theme.display(15))
-                        .foregroundStyle(Theme.textDim)
+                    if case .ready(let report) = model.health, !report.warnings.isEmpty, model.activity == .idle {
+                        Button { showingWarnings = true } label: {
+                            Label(headline.detail, systemImage: "exclamationmark.triangle.fill")
+                                .font(Theme.display(15)).foregroundStyle(Theme.warning)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Show inspection warnings")
+                        .popover(isPresented: $showingWarnings) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Inspection warnings").font(.headline)
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        ForEach(Array(report.warnings.enumerated()), id: \.offset) { _, warning in
+                                            Text(warning).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        if case .unknownBinary = report.signatureDecision {
+                                            Text("An unknown checksum means this build has not been verified. Check your client source before playing. This warning alone does not indicate corruption.")
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }.frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                Button("Done") { showingWarnings = false }.keyboardShortcut(.defaultAction)
+                            }.padding().frame(width: 410, height: 245)
+                        }
+                    } else {
+                        Text(headline.detail).font(Theme.display(15)).foregroundStyle(Theme.textDim)
+                    }
                 }
                 Spacer()
             }

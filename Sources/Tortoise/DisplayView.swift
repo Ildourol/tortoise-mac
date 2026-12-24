@@ -12,9 +12,15 @@ struct DisplayView: View {
             Form {
                 Section {
                     LabeledContent("Graphics device", value: model.graphicsDevice)
-                    Button("Apply recommended Retina and FPS settings") {
-                        model.applyGraphicsRecommendation()
-                    }.help("Uses chip, memory, graphics budget and display refresh rate. Resets the battery-only cap.")
+                    Menu("Apply graphics preset") {
+                        Button("Recommended for this Mac") { model.applyGraphicsRecommendation() }
+                        ForEach(DisplayOptions.Preset.allCases, id: \.self) { preset in
+                            Button(preset.rawValue) {
+                                model.displayOptions = model.displayOptions.applying(preset, refreshHz: model.refreshHz)
+                            }
+                        }
+                    }
+                    Text(model.performanceSummary).font(.caption).foregroundStyle(.secondary)
                     Picker("Renderer", selection: $model.renderer) {
                         Text("Automatic").tag(Renderer.automatic)
                         Text("DXVK 3.1.1 + KosmicKrisp").tag(Renderer.dxvk)
@@ -110,6 +116,7 @@ struct DisplayView: View {
                     Text("Applied each time you press Play; original WTF/Config.wtf is backed up before any change. Retina renders at native pixel resolution.")
                 }
             }
+            .disabled(model.activity != .idle || model.gameIsRunning)
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
         }

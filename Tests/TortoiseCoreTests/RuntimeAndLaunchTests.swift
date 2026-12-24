@@ -497,3 +497,35 @@ func boundedLaunchLog() throws {
     try (Data(repeating: 65, count: 300000) + Data("\nlast line\n".utf8)).write(to: launcher.logURL)
     #expect(launcher.logTail() == "last line")
 }
+
+@Test("Graphics presets preserve input and cache preferences and respect display limits")
+func graphicsPresets() {
+    var options = DisplayOptions(resolution: .game, limitOnBatteryOnly: true)
+    options.rawMouse = false
+    options.shaderCache = false
+    options.cursor = .triple
+    for preset in DisplayOptions.Preset.allCases {
+        let result = options.applying(preset, refreshHz: 60)
+        #expect(result.frameRateLimit <= 60)
+        #expect(!result.limitOnBatteryOnly)
+        #expect(result.cursor == .triple)
+        #expect(!result.rawMouse)
+        #expect(!result.shaderCache)
+        #expect(result.resolution == .matchDisplay)
+    }
+    #expect(options.applying(.performance, refreshHz: 120).frameRateLimit == 120)
+    #expect(options.applying(.ultra, refreshHz: 120).retina == .automatic)
+    #expect(options.applying(.battery, refreshHz: 120).frameRateLimit == 30)
+}
+
+@Test("Performance summary distinguishes battery-only targets and active renderer")
+func performanceLabels() {
+    let options = DisplayOptions(frameRateLimit: 60, limitOnBatteryOnly: true)
+    let battery = options.performanceSummary(renderer: .dxvk, onBattery: true)
+    #expect(battery.contains("60 FPS"))
+    #expect(battery.contains("Cache on"))
+    let plugged = options.performanceSummary(renderer: .automatic, onBattery: false)
+    #expect(plugged.contains("Uncapped"))
+    #expect(!plugged.contains("Cache on"))
+    #expect(PEInspector.readASCII(at: Int.max, maxLength: 2, in: [65]) == nil)
+}

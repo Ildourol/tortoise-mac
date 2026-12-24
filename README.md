@@ -15,6 +15,8 @@ Test with a copy of your game folder. Third-party mods and addons can execute co
 
 ## Features
 
+Click the warning on Play for inspection details. Display offers Battery, Balanced, Performance and Ultra presets. Presets match the display, reset the battery-only cap and change Retina, pacing and FPS settings. Diagnostics shows the target frame budget. Enable the Metal HUD before launch to compare actual performance.
+
 In Display, new installations choose Retina and an FPS cap from the Metal device name, memory budget and screen refresh rate. Existing users can apply recommendations manually. Raw mouse input defaults on for compatible clients. Select DXVK for shader and pipeline caching, frame pacing and 1×–3× hardware cursor scaling. Enable Hardware cursor in Tweaks. Metal manages its own caches. Relaunch the game after changing settings.
 
 
@@ -104,7 +106,7 @@ swift run tortoise launch "/path/to/copy-of-1.18.1-7272" --host <server-ip>
 
 ## Status
 
-- **Phases 1–5 (`0.3.0` on `main`):** Source complete (`TortoiseCore`, `tortoise` CLI, `TortoiseApp` SwiftUI app, packaging scripts, and GitHub Actions macOS DMG release workflow). Releases: `v0.3.0` (stable, FEX), `v0.1.1` (Rosetta 2 baseline), `v0.2.0` (Pre-release, FEX preview), `v0.2.1` (Pre-release, FEX recovery preview).
+- **Phases 1–5 (`0.4.0` on `main`):** Source complete (`TortoiseCore`, `tortoise` CLI, `TortoiseApp` SwiftUI app, packaging scripts, and GitHub Actions macOS DMG release workflow). Releases: `v0.4.0` (stable, FEX), `v0.1.1` (Rosetta 2 baseline), `v0.2.0` (Pre-release, FEX preview), `v0.2.1` (Pre-release, FEX recovery preview).
 - **Phase 6 (Pending):** First `swift test`, UI verification, and clean Turtle WoW `1.18.1-7272` launch testing on Apple Silicon (MacBook Air M4).
 
 See [ROADMAP.md](ROADMAP.md), [TASKS.md](TASKS.md), [CHANGELOG.md](CHANGELOG.md), and [docs/CLIENT_COMPATIBILITY.md](docs/CLIENT_COMPATIBILITY.md) for details.

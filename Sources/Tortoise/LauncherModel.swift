@@ -254,10 +254,12 @@ final class LauncherModel {
         guard activity == .idle else { return }
         activity = .inspecting
         let expected = selectedServer
+        let launcherPaths = paths
         let outcome = await Task.detached { () -> (ClientInspectionReport?, RealmlistManager.AuditReport?, String?) in
             do {
                 let report = try ClientInspector.inspect(clientRoot: folder)
                 let audit = try? RealmlistManager.audit(in: folder, expectedProfile: expected)
+                _ = try? GameFonts.extractFrizQuadrata(fromClientRoot: folder, paths: launcherPaths)
                 return (report, audit, nil)
             } catch {
                 return (nil, nil, error.localizedDescription)
@@ -266,11 +268,11 @@ final class LauncherModel {
         if activity == .inspecting {
             activity = .idle
         }
+        guard folder == clientFolder else { return }
         if let report = outcome.0 {
             inspection = report
             realmlistAudit = outcome.1
             health = .ready(report)
-            _ = try? GameFonts.extractFrizQuadrata(fromClientRoot: folder, paths: paths)
         } else {
             inspection = nil
             realmlistAudit = nil
@@ -501,7 +503,11 @@ final class LauncherModel {
         displayOptions.limitOnBatteryOnly = preset.limitOnBatteryOnly
     }
 
-    var graphicsDevice: String { MTLCreateSystemDefaultDevice()?.name ?? "Metal unavailable" }
+    let graphicsDevice = MTLCreateSystemDefaultDevice()?.name ?? "Metal unavailable"
+    var refreshHz: Int { NSScreen.main?.maximumFramesPerSecond ?? 60 }
+    var performanceSummary: String {
+        displayOptions.performanceSummary(renderer: renderer, onBattery: PowerSource.isOnBattery)
+    }
 
     enum Maintenance: String, Identifiable {
         case repair = "Repair Runtime"
@@ -581,18 +587,20 @@ final class LauncherModel {
             }
 
             activity = .starting
+            let onBattery = PowerSource.isOnBattery
             let plan = launcher.plan(
                 for: folder,
                 client: prepared,
                 x87: x87.engine,
                 metalHUD: metalHUD,
                 display: effective,
-                onBattery: PowerSource.isOnBattery
+                onBattery: onBattery
             )
             let header = [
                 "\(LauncherIdentity.appName) \(LauncherIdentity.version)",
                 "Runtime: \(runtime.displayName)",
                 "Renderer: \(prepared.renderer.rawValue) | x87: \(x87.engine.rawValue) (\(x87.reason))",
+                effective.performanceSummary(renderer: prepared.renderer, onBattery: onBattery),
                 prepared.cacheLine,
             ] + prepared.notes
 
@@ -921,7 +929,7 @@ final class LauncherModel {
     // MARK: - Diagnostics & Self-Update
 
     func refreshDiagnostics() {
-        diagnostics = DiagnosticsSnapshot.collect(paths: paths, clientRoot: clientFolder)
+        diagnostics = DiagnosticsSnapshot.collect(paths: paths, clientRoot: clientFolder, inspection: inspection)
     }
 
     func showLaunchLog() {
@@ -936,7 +944,7 @@ final class LauncherModel {
     func exportRedactedDiagnostics() {
         collectingLogs = true
         refreshDiagnostics()
-        let text = diagnostics?.formatted() ?? "No diagnostics available."
+        let text = (diagnostics?.formatted() ?? "No diagnostics available.") + "\nNext launch: " + performanceSummary
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Tortoise-diagnostics.txt"
         panel.allowedContentTypes = [.plainText]

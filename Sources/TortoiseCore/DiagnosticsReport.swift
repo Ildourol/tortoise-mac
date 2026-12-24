@@ -12,14 +12,16 @@ public struct DiagnosticsSnapshot: Sendable, Equatable {
     public static func collect(
         paths: LauncherPaths = LauncherPaths(),
         clientRoot: URL? = nil,
-        namesToRedact: [String] = []
+        namesToRedact: [String] = [],
+        inspection: ClientInspectionReport? = nil
     ) -> DiagnosticsSnapshot {
         let installer = RuntimeInstaller(paths: paths)
         let fexLauncher = GameLauncher(paths: paths, runtime: .fex)
 
         var summary: String?
         if let clientRoot {
-            if let report = try? ClientInspector.inspect(clientRoot: clientRoot) {
+            let cached = inspection?.root == clientRoot.standardizedFileURL ? inspection : nil
+            if let report = cached ?? (try? ClientInspector.inspect(clientRoot: clientRoot)) {
                 summary = [
                     "WoW.exe SHA-256: \(report.exeInfo.sha256) (\(report.exeInfo.fileSize) B)",
                     "Build strings: \(report.buildStringAt0x437C04 ?? "n/a") / \(report.buildNumberAt0x437BFC ?? "n/a")",
