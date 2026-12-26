@@ -1,5 +1,10 @@
 # Task Backlog
 
+## Mod sessions
+
+- [x] Record file identities and distinguish clean exits, user confirmation and failures.
+- [ ] Validate gameplay on the user’s client.
+
 ## DLL compatibility
 
 - [x] Inspect local files, check the loader pair and back up individual list changes.

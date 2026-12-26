@@ -9,10 +9,13 @@ public struct DLLCompatibility: Sendable, Equatable {
         public let present: Bool
         public let sha256: String?
         public let version: String?
+        public let embeddedVersion: String?
+        public let imports: [String]?
         public let problem: String?
         public var identity: String {
             if let problem { return problem }
             if let version { return version + " · SHA-256 matched" }
+            if let embeddedVersion { return "Reports " + embeddedVersion + " · unverified" }
             return "32-bit · unknown release"
         }
     }
@@ -53,7 +56,8 @@ public struct DLLCompatibility: Sendable, Equatable {
         if path.hasPrefix("./") { path.removeFirst(2) }
         func result(_ problem: String?, _ present: Bool = false, _ info: PEInfo? = nil) -> Row {
             Row(id: id, path: path, listed: listed, present: present, sha256: info?.sha256,
-                version: info.flatMap { release(id, digest: $0.sha256) }, problem: problem)
+                version: info.flatMap { release(id, digest: $0.sha256) },
+                embeddedVersion: info?.fileVersion, imports: info?.importedModules, problem: problem)
         }
         guard exe || path.lowercased().hasSuffix(".dll"), !path.contains(":"),
               let url = try? SafeFS.containedURL(for: path, in: root) else { return result("Unsafe or invalid path") }
@@ -114,6 +118,21 @@ public struct DLLCompatibility: Sendable, Equatable {
             add(useSubfolder ? "mods/" + file : file, listed: false)
         }
         return Self(loader: loader, patcher: patcher, rows: rows, issues: issues, document: document)
+    }
+
+    public func dependencyNotes(in root: URL, wine: URL) -> [String] {
+        let folder = wine.appending(path: "lib/wine/i386-windows")
+        guard SafeFileInfo(lstatAt: folder)?.isDirectory == true else { return [] }
+        let installed = Set(((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).map { $0.lowercased() })
+        return rows.filter(\.listed).compactMap { row in
+            guard let imports = row.imports else { return "\(row.path) · cannot inspect imports" }
+            let missing = imports.filter { name in
+                guard !installed.contains(name), !name.hasPrefix("api-ms-"), !name.hasPrefix("ext-ms-") else { return false }
+                guard let url = try? SafeFS.containedURL(for: name, in: root) else { return true }
+                return SafeFileInfo(lstatAt: url)?.isRegularFile != true
+            }
+            return missing.isEmpty ? nil : "\(row.path) · check dependencies: " + missing.joined(separator: ", ")
+        }
     }
 
     func runtimeIssues(in wine: URL) -> [String] {

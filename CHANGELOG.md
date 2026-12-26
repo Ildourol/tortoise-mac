@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3 (unreleased)
+
+Added local VanillaFixes session history, change detection, PE import inspection and a live official 1.5.3 preflight test.
+
 ## 0.4.2 (unreleased)
 
 Added local DLL inspection, reversible load-list controls and FEX preflight checks. VanillaFixes on FEX now requires the matching 1.5.3 loader and patcher.

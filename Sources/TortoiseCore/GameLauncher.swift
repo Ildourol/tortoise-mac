@@ -42,6 +42,7 @@ public struct LaunchOptions: Sendable, Equatable {
     public var d9vkPolicy: D9VKPolicy
     public var wineRosettaPolicy: WineRosettaPolicy
     /// Off by default because clean Turtle WoW `1.18.1-7272` does NOT ship `VanillaFixes.exe`.
+    public var expectedMods: ModSession?
     public var helperTrial: ClientInspectionReport?
     public var useVanillaFixesIfPresent: Bool
     /// Clears `<client>/WDB` before launch to prevent stale server-cache crashes.
@@ -55,10 +56,12 @@ public struct LaunchOptions: Sendable, Equatable {
         wineRosettaPolicy: WineRosettaPolicy = .none,
         useVanillaFixesIfPresent: Bool = false,
         helperTrial: ClientInspectionReport? = nil,
+        expectedMods: ModSession? = nil,
         clearWDBBeforeLaunch: Bool = false,
         serverProfile: ServerProfile? = nil
     ) {
         self.helperTrial = helperTrial
+        self.expectedMods = expectedMods
         self.renderer = renderer
         self.d9vkPolicy = d9vkPolicy
         self.wineRosettaPolicy = wineRosettaPolicy
@@ -73,6 +76,7 @@ public struct PreparedClient: Sendable, Equatable {
     public let renderer: Renderer
     public let viaVanillaFixes: Bool
     public let exeSignature: ExeSignatureGate.Decision
+    public var modSession: ModSession?
     public var notes: [String]
     public var vanillaFixesWillAsk: Bool
     public var cache: Cache
@@ -98,6 +102,7 @@ public struct PreparedClient: Sendable, Equatable {
         renderer: Renderer,
         viaVanillaFixes: Bool = false,
         exeSignature: ExeSignatureGate.Decision = .unknownBinary(sha256: "", size: 0),
+        modSession: ModSession? = nil,
         notes: [String] = [],
         vanillaFixesWillAsk: Bool = false,
         cache: Cache = .absent
@@ -106,6 +111,7 @@ public struct PreparedClient: Sendable, Equatable {
         self.renderer = renderer
         self.viaVanillaFixes = viaVanillaFixes
         self.exeSignature = exeSignature
+        self.modSession = modSession
         self.notes = notes
         self.vanillaFixesWillAsk = vanillaFixesWillAsk
         self.cache = cache
@@ -293,6 +299,7 @@ public struct GameLauncher: Sendable {
             notes.append("Unrecognized WoW.exe SHA-256; running unmodified with all binary patches disabled.")
         }
 
+        var modSession: ModSession?
         // Re-read the load list at launch, even if inspection is stale.
         let vanillaFixesURL = try SafeFS.containedURL(for: "VanillaFixes.exe", in: root)
         let hasVanillaFixes = SafeFileInfo(lstatAt: vanillaFixesURL)?.isRegularFile == true
@@ -301,6 +308,12 @@ public struct GameLauncher: Sendable {
             let scan = report.compatibility
             var issues = ClientInspector.conflicts(in: scan.entries)
             if runtime == .fex {
+                let session = ModSession(report)
+                if let expected = options.expectedMods, session != expected {
+                    throw RuntimeError.toolFailed("VanillaFixes", "Files changed since inspection. Rescan in Mods before Play.")
+                }
+                modSession = session
+                notes += scan.dependencyNotes(in: root, wine: wineDirectory)
                 issues = scan.issues + scan.runtimeIssues(in: wineDirectory)
                 if scan.experimentalHelper {
                     guard let trial = options.helperTrial, trial.root == root,
@@ -384,6 +397,7 @@ public struct GameLauncher: Sendable {
                 renderer: options.renderer == .dxvk ? .dxvk : .mtld3d,
                 viaVanillaFixes: viaVanillaFixes,
                 exeSignature: signature,
+                modSession: modSession,
                 notes: notes,
                 vanillaFixesWillAsk: viaVanillaFixes ? Self.vanillaFixesWillAsk(in: root) : false,
                 cache: cache

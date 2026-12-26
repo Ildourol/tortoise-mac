@@ -59,6 +59,7 @@ final class LauncherModel {
             defaults.set(clientFolder?.path(percentEncoded: false), forKey: Keys.clientFolder)
             if clientFolder != oldValue {
                 helperTrial = nil
+                modTrial = nil
                 addonUpdates = []
                 addonMessage = nil
                 addonError = nil
@@ -66,6 +67,28 @@ final class LauncherModel {
         }
     }
     var inspection: ClientInspectionReport?
+    private var historyRevision = 0
+    private func historyKey(_ folder: URL) -> String {
+        "modHistory." + folder.standardizedFileURL.path
+    }
+
+    func history(in folder: URL) -> ModHistory {
+        _ = historyRevision
+        guard let data = defaults.data(forKey: historyKey(folder)),
+              let value = try? JSONDecoder().decode(ModHistory.self, from: data) else { return ModHistory() }
+        return value
+    }
+
+    func recordMods(_ session: ModSession, in folder: URL, result: ModHistory.Outcome) {
+        var value = history(in: folder)
+        value.record(session, outcome: result)
+        if let data = try? JSONEncoder().encode(value) {
+            defaults.set(data, forKey: historyKey(folder))
+            historyRevision += 1
+        }
+    }
+
+    var modTrial: ModSession?
     var health: ClientHealth = .noFolder
     var activity: Activity = .idle
     var notice: Notice?
@@ -576,14 +599,23 @@ final class LauncherModel {
 
             activity = .preparing("Preparing clean client…")
             let x87 = await launcher.x87Engine()
+            let expected = inspection.map { ModSession($0) }
+            if useVanillaFixesIfPresent, let expected, inspection?.hasVanillaFixes == true {
+                let prior = history(in: folder)
+                if prior.requiresTrial(expected), modTrial != expected {
+                    throw RuntimeError.toolFailed("VanillaFixes", "Review the changed or failed configuration in Mods and allow one test launch.")
+                }
+            }
             let opts = LaunchOptions(
                 renderer: renderer,
                 useVanillaFixesIfPresent: useVanillaFixesIfPresent,
                 helperTrial: helperTrial,
+                expectedMods: expected,
                 clearWDBBeforeLaunch: clearWDBBeforeLaunch,
                 serverProfile: selectedServer
             )
             helperTrial = nil
+            modTrial = nil
             let prepared = try await Task.detached {
                 try launcher.prepareClient(folder, options: opts)
             }.value
@@ -615,6 +647,7 @@ final class LauncherModel {
             let startedAt = Date()
             lastStartedAt = startedAt
             let started = try await launcher.start(plan, header: header)
+            if let session = prepared.modSession { recordMods(session, in: folder, result: .started) }
             gameIsRunning = true
             quitRequested = false
             activity = .playing
@@ -630,8 +663,14 @@ final class LauncherModel {
                 }
                 await waitUntilWineStops()
                 guard !Task.isCancelled else { return }
-                if !quitRequested, let crash = launcher.crashReport(in: folder, since: startedAt) {
-                    errorMessage = crash
+                let crash = quitRequested ? nil : launcher.crashReport(in: folder, since: startedAt)
+                if let crash { errorMessage = crash }
+                if let session = prepared.modSession, !quitRequested {
+                    let failed = status != 0 || crash != nil
+                    recordMods(session, in: folder, result: failed ? .failed : .exited)
+                    if failed {
+                        errorMessage = (errorMessage ?? "VanillaFixes failed.") + "\nReview Mods or turn off VanillaFixes for a direct launch."
+                    }
                 }
                 gameIsRunning = false
                 activity = .idle

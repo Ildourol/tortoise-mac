@@ -1,5 +1,9 @@
 # Development Roadmap
 
+## Local compatibility history
+
+Stage two compares active file versions and records local outcomes. Future work includes broader runtime testing.
+
 ## Local DLL support
 
 Stage one covers identity, configuration and preflight checks. Stage two requires on-device gameplay evidence before marking any mod compatible.

@@ -21,6 +21,7 @@ public struct PEInfo: Sendable, Equatable {
     public let timeDateStamp: UInt32
     public let sectionCount: Int
     public let fileVersion: String?
+    public let importedModules: [String]?
 
     public var isWindowsGUI32: Bool {
         !isPE32Plus && !isDLL && architecture == .x86 && subsystem == 2
@@ -128,7 +129,8 @@ public enum PEInspector {
             imageBase: imageBase,
             timeDateStamp: timeStamp,
             sectionCount: Int(sectionCount),
-            fileVersion: version
+            fileVersion: version,
+            importedModules: isPE32Plus ? nil : imports(bytes, optional: optOffset, size: Int(optSize), sections: Int(sectionCount))
         )
     }
 
@@ -228,6 +230,42 @@ public enum PEInspector {
         guard let data = u32(bytes, at: tableOff + 20) else { return nil }
         let target = baseOff + Int(data & 0x7FFF_FFFF)
         return target < bytes.count ? target : nil
+    }
+
+    // Standard PE32 imports only. Delay-loaded modules and runtime lookups are not represented.
+    private static func imports(_ bytes: UnsafeRawBufferPointer, optional: Int, size: Int,
+                                sections: Int) -> [String]? {
+        guard size >= 96, let count = u32(bytes, at: optional + 92) else { return nil }
+        if count < 2 { return [] }
+        guard size >= 112, let directory = u32(bytes, at: optional + 104),
+              let length = u32(bytes, at: optional + 108), sections <= 96 else { return nil }
+        if directory == 0 && length == 0 { return [] }
+        func map(_ rva: UInt32) -> Range<Int>? {
+            for i in 0..<sections {
+                let base = optional + size + 40 * i
+                guard let start = u32(bytes, at: base + 12), let span = u32(bytes, at: base + 16),
+                      let raw = u32(bytes, at: base + 20), rva >= start, rva - start < span else { continue }
+                let end = Int(raw) + Int(span)
+                guard end <= bytes.count else { return nil }
+                return (Int(raw) + Int(rva - start))..<end
+            }
+            return nil
+        }
+        guard let table = map(directory) else { return nil }
+        var names = Set<String>()
+        for i in 0..<min(512, min(Int(length), table.count) / 20) {
+            let at = table.lowerBound + 20 * i
+            if (at..<(at + 20)).allSatisfy({ bytes[$0] == 0 }) { return names.sorted() }
+            guard let name = u32(bytes, at: at + 12), name != 0, let range = map(name),
+                  let end = range.prefix(256).first(where: { bytes[$0] == 0 }),
+                  end > range.lowerBound else { return nil }
+            let chars = bytes[range.lowerBound..<end]
+            guard chars.allSatisfy({ (32...126).contains($0) }) else { return nil }
+            let value = String(decoding: chars, as: UTF8.self).lowercased()
+            guard SafeFS.isSafeComponent(value) else { return nil }
+            names.insert(value)
+        }
+        return nil
     }
 
     private static func u16(_ b: UnsafeRawBufferPointer, at i: Int) -> UInt16? {

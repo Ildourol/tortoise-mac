@@ -34,7 +34,7 @@ struct ModsView: View {
                         if let report = model.inspection {
                             Section {
                                 statusRow("WoW.exe", value: report.executableBaseline)
-                                statusRow("Next launch", value: model.useVanillaFixesIfPresent && report.hasVanillaFixes ? (report.compatibility.issues.isEmpty && (!report.compatibility.experimentalHelper || model.helperTrial == report) ? "VanillaFixes.exe" : "Blocked · review warnings") : "WoW.exe")
+                                statusRow("Next launch", value: model.useVanillaFixesIfPresent && report.hasVanillaFixes ? (ready(report) ? "VanillaFixes.exe" : "Blocked · review warnings") : "WoW.exe")
                                 statusRow("VanillaFixes.exe", value: report.compatibility.loader.identity)
                                 statusRow("VfPatcher.dll", value: report.compatibility.patcher.identity)
                                 statusRow("d3d9.dll", value: report.hasD3D9 ? "Present" : "Not present (builtin MTLd3D)")
@@ -71,6 +71,7 @@ struct ModsView: View {
                         }
 
                         if let report = model.inspection {
+                            SessionPanel(report: report)
                             LocalDLLs(report: report)
                         }
                     }
@@ -81,6 +82,13 @@ struct ModsView: View {
             .frame(maxHeight: .infinity)
         }
         .navigationTitle("Mods")
+    }
+
+    private func ready(_ report: ClientInspectionReport) -> Bool {
+        let session = ModSession(report)
+        return report.compatibility.issues.isEmpty &&
+            (!report.compatibility.experimentalHelper || model.helperTrial == report) &&
+            (!model.history(in: report.root).requiresTrial(session) || model.modTrial == session)
     }
 
     private func statusRow(_ label: String, value: String) -> some View {
@@ -261,5 +269,51 @@ private struct LocalDLLs: View {
         } catch { model.errorMessage = error.localizedDescription }
         model.activity = .idle
         await model.refreshClientStatus()
+    }
+}
+
+private struct SessionPanel: View {
+    @Environment(LauncherModel.self) private var model
+    let report: ClientInspectionReport
+    @State private var dependencies: [String] = []
+
+    var body: some View {
+        let session = ModSession(report)
+        let history = model.history(in: report.root)
+        Section {
+            Text(history.summary(for: session)).textSelection(.enabled)
+            if let working = history.working.first, working != session {
+                Text("Since last working setup · " + session.changes(from: working).joined(separator: ", "))
+                    .foregroundStyle(Theme.warning)
+            }
+            ForEach(dependencies, id: \.self) { Text($0).foregroundStyle(Theme.warning) }
+            if history.requiresTrial(session) && report.compatibility.issues.isEmpty {
+                Toggle("Allow one test launch of this configuration", isOn: Binding(
+                    get: { model.modTrial == session },
+                    set: { model.modTrial = $0 ? session : nil }
+                ))
+            }
+            HStack {
+                Button("Rescan files") {
+                    model.modTrial = nil
+                    model.helperTrial = nil
+                    Task { await model.refreshClientStatus() }
+                }
+                if history.last == session && history.outcome == .exited {
+                    Button("Mark as working") { model.recordMods(session, in: report.root, result: .confirmed) }
+                }
+            }
+        } header: {
+            PanelTitle("VanillaFixes sessions")
+        } footer: {
+            Text("Mark a setup as working after testing in-game and exiting normally. This Mac remembers up to ten combinations of WoW.exe and listed DLLs. Changes require a test launch after you save a working setup.")
+        }
+        .disabled(model.activity != .idle || model.gameIsRunning || model.addonBusy || model.patchBusy)
+        .task(id: session.files.map { $0.path + ($0.digest ?? "") }) {
+            let folder = report.root
+            let scan = report.compatibility
+            let wine = GameLauncher(paths: model.paths, runtime: model.runtime).wineDirectory
+            dependencies = await Task.detached { scan.dependencyNotes(in: folder, wine: wine) }.value
+        }
     }
 }

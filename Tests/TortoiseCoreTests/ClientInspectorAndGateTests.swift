@@ -152,3 +152,82 @@ func inspectLocalLoadOrder() throws {
     let disabled = try #require(updated.rows.first { $0.id == helper.id })
     #expect(throws: CommunityError.integrity) { try updated.toggle(disabled, in: root) }
 }
+
+@Test("Session observations bind to exact executable, DLL contents and load order")
+func localSessionHistory() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try TestSupport.makeSyntheticClient(in: root)
+    let list = try TestSupport.writeFile("dlls.txt", content: Data("a.dll\nb.dll".utf8), in: root)
+    let dll = Data(TestSupport.makeSyntheticPE32Exe(isDLL: true))
+    let a = try TestSupport.writeFile("a.dll", content: dll, in: root)
+    _ = try TestSupport.writeFile("b.dll", content: dll, in: root)
+    func current() throws -> ModSession { ModSession(try ClientInspector.inspect(clientRoot: root)) }
+    let initial = try current()
+    var history = ModHistory()
+    history.record(initial, outcome: .exited)
+    #expect(history.working.isEmpty)
+    history.record(initial, outcome: .confirmed)
+    history = try JSONDecoder().decode(ModHistory.self, from: JSONEncoder().encode(history))
+    #expect(!history.requiresTrial(initial))
+    try Data("b.dll\na.dll".utf8).write(to: list)
+    let reversed = try current()
+    #expect(history.requiresTrial(reversed))
+    #expect(reversed.changes(from: initial) == ["DLL load order changed"])
+    try (dll + Data([1])).write(to: a)
+    let updated = try current()
+    #expect(updated.changes(from: reversed) == ["a.dll changed"])
+    let exe = root.appending(path: "WoW.exe")
+    try (Data(contentsOf: exe) + Data([2])).write(to: exe)
+    #expect(try current().changes(from: updated) == ["WoW.exe changed"])
+    history.record(initial, outcome: .failed)
+    #expect(history.requiresTrial(initial))
+    #expect(history.working.isEmpty)
+}
+
+@Test("Import reader bounds PE32 descriptors and refuses invalid name pointers")
+func dllImportNames() throws {
+    var bytes = TestSupport.makeSyntheticPE32Exe(isDLL: true)
+    TestSupport.putU32(&bytes, 0x98 + 92, 16)
+    TestSupport.putU32(&bytes, 0x98 + 104, 0x1000)
+    TestSupport.putU32(&bytes, 0x98 + 108, 40)
+    TestSupport.putU32(&bytes, 0x178 + 12, 0x1000)
+    TestSupport.putU32(&bytes, 0x178 + 16, 512)
+    TestSupport.putU32(&bytes, 0x178 + 20, 512)
+    TestSupport.putU32(&bytes, 512 + 12, 0x1040)
+    bytes.replaceSubrange(576..<584, with: "Test.DLL".utf8)
+    #expect(try PEInspector.parse(bytes).importedModules == ["test.dll"])
+    TestSupport.putU32(&bytes, 512 + 12, .max)
+    #expect(try PEInspector.parse(bytes).importedModules == nil)
+}
+
+@Test("Official VanillaFixes 1.5.3 FEX preflight, without executing any game or loader",
+      .enabled(if: ProcessInfo.processInfo.environment["TORTOISE_LIVE_COMMUNITY"] == "1"))
+func liveCommunityVanillaFixes() async throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try TestSupport.makeSyntheticClient(in: root)
+    let archive = root.appending(path: "vf.zip")
+    let url = URL(string: "https://github.com/hannesmann/vanillafixes/releases/download/v1.5.3/vanillafixes-1.5.3.zip")!
+    try await HTTPDownloader().download(url, to: archive, expectedSize: 74766)
+    try #require(try SafeFS.sha256(ofFileAt: archive) == "72ea02aa34b61675d6f9ffc99fc64bc3d0c3e68e139f3f885eb04cac5167bc07")
+    let result = try await ToolRunner.run(URL(filePath: "/usr/bin/ditto"),
+        ["-x", "-k", archive.path, root.path], timeout: .seconds(30))
+    try #require(result.succeeded)
+    let scan = DLLCompatibility.scan(in: root)
+    #expect(scan.loader.version == "1.5.3")
+    #expect(scan.patcher.version == "1.5.3")
+    #expect(scan.issues.contains { $0.contains("VanillaMultiMonitorFix") })
+    let launcher = GameLauncher(paths: LauncherPaths(root: root), runtime: .fex)
+    var options = LaunchOptions(useVanillaFixesIfPresent: true)
+    #expect(throws: RuntimeError.self) { _ = try launcher.prepareClient(root, options: options, dryRun: true) }
+    try Data("#VanillaMultiMonitorFix.dll\r\ntest.dll".utf8).write(to: root.appending(path: "dlls.txt"))
+    let file = try TestSupport.writeFile("test.dll", content: Data(TestSupport.makeSyntheticPE32Exe(isDLL: true)), in: root)
+    options.expectedMods = ModSession(try ClientInspector.inspect(clientRoot: root))
+    let prepared = try launcher.prepareClient(root, options: options, dryRun: true)
+    #expect(prepared.viaVanillaFixes)
+    #expect(prepared.modSession == options.expectedMods)
+    #expect(launcher.plan(for: root, client: prepared, x87: .none).arguments == ["VanillaFixes.exe", "WoW.exe"])
+    try (Data(contentsOf: file) + Data([1])).write(to: file)
+    #expect(throws: RuntimeError.self) { _ = try launcher.prepareClient(root, options: options, dryRun: true) }
+}
