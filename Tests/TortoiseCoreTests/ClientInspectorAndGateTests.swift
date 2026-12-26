@@ -94,6 +94,8 @@ func localDLLControls() throws {
     let list = try TestSupport.writeFile("dlls.txt", content: bytes, in: root)
     _ = try TestSupport.writeFile("mods/a.dll", content: Data(TestSupport.makeSyntheticPE32Exe(isDLL: true)), in: root)
     let scan = DLLCompatibility.scan(in: root)
+    #expect(scan.issues.contains { $0.contains("line 2") })
+    #expect(scan.issues.contains { $0.contains("BOM") })
     #expect(scan.rows[0].problem == nil)
     #expect(scan.rows[1].problem == "Missing")
     try scan.toggle(scan.rows[0], in: root)
@@ -125,4 +127,28 @@ func localDLLGates() throws {
     #expect(DLLCompatibility.release("vanillahelpers", digest: "1e74ddf6484c23482550d5f9e5f9d291085c4ac538d3b3ed9d87155521841196") == "1.1.2")
     #expect(DLLCompatibility.release("nampower", digest: "unknown") == nil)
     #expect(ClientInspector.conflicts(in: ["VanillaHelpers.dll"]).isEmpty)
+}
+
+@Test("All eight client mods appear in load order, without trusting their filenames")
+func inspectLocalLoadOrder() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let names = ["nampower", "SuperWoWhook", "UnitXP_SP3", "VanillaHelpers",
+                 "comfyatmos", "transmogfix", "twow-voice-bridge", "ClassicAPI"]
+    let entries = names.map { $0 + ".dll" }
+    let list = (["#nampower.dll", "#SuperWoWhook.dll", ""] + entries).joined(separator: "\r\n")
+    _ = try TestSupport.writeFile("dlls.txt", content: Data(list.utf8), in: root)
+    let dll = Data(TestSupport.makeSyntheticPE32Exe(isDLL: true))
+    for file in entries { _ = try TestSupport.writeFile(file, content: dll, in: root) }
+    let scan = DLLCompatibility.scan(in: root)
+    #expect(scan.rows.filter(\.listed).map(\.path) == entries)
+    #expect(scan.rows.filter(\.listed).allSatisfy { $0.present && $0.version == nil })
+    #expect(scan.issues.count == 3)
+    let helper = scan.rows[3]
+    try scan.toggle(helper, in: root)
+    let updated = DLLCompatibility.scan(in: root)
+    #expect(updated.entries == entries.filter { $0 != helper.path })
+    #expect(updated.issues.count == 2)
+    let disabled = try #require(updated.rows.first { $0.id == helper.id })
+    #expect(throws: CommunityError.integrity) { try updated.toggle(disabled, in: root) }
 }

@@ -72,6 +72,17 @@ public struct DLLCompatibility: Sendable, Equatable {
         let document = list ?? DllsTxt()
         var issues = ClientInspector.conflicts(in: document.activeEntries)
         if list == nil { issues.append("Cannot safely read dlls.txt. Check its encoding, size and path.") }
+        // VanillaFixes v1.5.3 src/textfile.c checks '#' before trimming spaces.
+        // Never allow its actual load paths to differ from the inspected entries.
+        if document.hasBOM {
+            issues.append("Save dlls.txt as UTF-8 without a BOM for VanillaFixes 1.5.3.")
+        }
+        if let index = document.lines.firstIndex(where: { line in
+            !line.hasPrefix("#") && (line.contains(";") || line.contains("#") ||
+                line.contains("\t") || (!line.isEmpty && line.allSatisfy(\.isWhitespace)))
+        }) {
+            issues.append("Check dlls.txt line \(index + 1). Use one path per line, no tabs, and start comments with # in column one.")
+        }
         if loader.present || !document.activeEntries.isEmpty {
             for item in [loader, patcher] where item.version == nil {
                 issues.append("\(item.path) requires the VanillaFixes 1.5.3 release (\(item.problem ?? "hash mismatch")).")
