@@ -1,5 +1,10 @@
 # Task Backlog
 
+## Startup troubleshooting
+
+- [x] Surface blocked launches, cancellation and early exit. Add direct launch recovery.
+- [ ] Verify the affected client on Apple Silicon.
+
 ## Mod sessions
 
 - [x] Record file identities and distinguish clean exits, user confirmation and failures.

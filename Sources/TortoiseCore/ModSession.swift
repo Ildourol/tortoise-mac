@@ -34,6 +34,8 @@ public struct ModSession: Codable, Equatable, Sendable {
 
 public struct ModHistory: Codable, Sendable {
     public enum Outcome: String, Codable, Sendable {
+        case unconfirmed = "Session ended early · game startup unconfirmed"
+        case cancelled = "VanillaFixes cancelled"
         case started = "Started · outcome unknown"
         case exited = "Exited · awaiting your assessment"
         case failed = "Crash or launcher error detected"

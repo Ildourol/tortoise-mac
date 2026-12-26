@@ -58,6 +58,7 @@ final class LauncherModel {
         didSet {
             defaults.set(clientFolder?.path(percentEncoded: false), forKey: Keys.clientFolder)
             if clientFolder != oldValue {
+                launchProblem = nil
                 helperTrial = nil
                 modTrial = nil
                 addonUpdates = []
@@ -95,6 +96,8 @@ final class LauncherModel {
     var errorMessage: String?
     var lastStartedAt: Date?
     var gameIsRunning = false
+    var vanillaSession = false
+    var launchProblem: String?
     var waitingInBackground = false
     var quitRequested = false
 
@@ -565,8 +568,10 @@ final class LauncherModel {
         } catch { errorMessage = error.localizedDescription }
     }
 
-    func play() async {
-        guard activity == .idle, !addonBusy, !patchBusy, let folder = clientFolder else { return }
+    func play(direct: Bool = false) async {
+        guard activity == .idle, !gameIsRunning, !addonBusy, !patchBusy, let folder = clientFolder else { return }
+        let useLoader = !direct && useVanillaFixesIfPresent
+        launchProblem = nil
         errorMessage = nil
         notice = nil
         do {
@@ -597,10 +602,10 @@ final class LauncherModel {
                 runtimeProgress = nil
             }
 
-            activity = .preparing("Preparing clean client…")
+            activity = .preparing(useLoader ? "Checking VanillaFixes and DLLs…" : "Preparing WoW.exe…")
             let x87 = await launcher.x87Engine()
             let expected = inspection.map { ModSession($0) }
-            if useVanillaFixesIfPresent, let expected, inspection?.hasVanillaFixes == true {
+            if useLoader, let expected, inspection?.hasVanillaFixes == true {
                 let prior = history(in: folder)
                 if prior.requiresTrial(expected), modTrial != expected {
                     throw RuntimeError.toolFailed("VanillaFixes", "Review the changed or failed configuration in Mods and allow one test launch.")
@@ -608,7 +613,7 @@ final class LauncherModel {
             }
             let opts = LaunchOptions(
                 renderer: renderer,
-                useVanillaFixesIfPresent: useVanillaFixesIfPresent,
+                useVanillaFixesIfPresent: useLoader,
                 helperTrial: helperTrial,
                 expectedMods: expected,
                 clearWDBBeforeLaunch: clearWDBBeforeLaunch,
@@ -642,34 +647,50 @@ final class LauncherModel {
                 "Renderer: \(prepared.renderer.rawValue) | x87: \(x87.engine.rawValue) (\(x87.reason))",
                 effective.performanceSummary(renderer: prepared.renderer, onBattery: onBattery),
                 prepared.cacheLine,
+                prepared.viaVanillaFixes ? "Launch: VanillaFixes 1.5.3 · \(prepared.modSession?.files.dropFirst(2).count ?? 0) listed DLLs" : "Launch: WoW.exe directly",
             ] + prepared.notes
 
             let startedAt = Date()
             lastStartedAt = startedAt
             let started = try await launcher.start(plan, header: header)
             if let session = prepared.modSession { recordMods(session, in: folder, result: .started) }
+            vanillaSession = started.viaVanillaFixes
             gameIsRunning = true
             quitRequested = false
             activity = .playing
             if !prepared.notes.isEmpty {
-                notice = Notice(title: "Game started", detail: prepared.notes.joined(separator: "\n"), revealURL: launcher.logURL, isError: false)
+                notice = Notice(title: "Launch requested", detail: prepared.notes.joined(separator: "\n"), revealURL: launcher.logURL, isError: false)
             }
             watchTask?.cancel()
             watchTask = Task {
                 let status = await started.launcherExit.value
                 guard !Task.isCancelled else { return }
                 if started.viaVanillaFixes && status != 0 && !quitRequested {
-                    errorMessage = "VanillaFixes exited with status \(status). Check the launch log for details."
+                    launchProblem = GameLauncher.vanillaExitMessage(status: status, elapsed: 0)
                 }
                 await waitUntilWineStops()
                 guard !Task.isCancelled else { return }
                 let crash = quitRequested ? nil : launcher.crashReport(in: folder, since: startedAt)
-                if let crash { errorMessage = crash }
-                if let session = prepared.modSession, !quitRequested {
-                    let failed = status != 0 || crash != nil
-                    recordMods(session, in: folder, result: failed ? .failed : .exited)
-                    if failed {
-                        errorMessage = (errorMessage ?? "VanillaFixes failed.") + "\nReview Mods or turn off VanillaFixes for a direct launch."
+                launcher.recordSessionEnd(status: status, elapsed: Date().timeIntervalSince(startedAt),
+                                          userQuit: quitRequested, crash: crash != nil)
+                vanillaSession = false
+                notice = nil
+                if !quitRequested {
+                    let exitReason = started.viaVanillaFixes
+                        ? GameLauncher.vanillaExitMessage(status: status, elapsed: Date().timeIntervalSince(startedAt))
+                        : (status == 0 ? nil : "WoW.exe exited with status \(status).")
+                    launchProblem = crash ?? exitReason
+                    if let session = prepared.modSession {
+                        if status == GameLauncher.StartedGame.cancelledStatus && crash == nil {
+                            recordMods(session, in: folder, result: .cancelled)
+                        } else if status == 0 && crash == nil && exitReason != nil {
+                            recordMods(session, in: folder, result: .unconfirmed)
+                        } else {
+                            recordMods(session, in: folder, result: launchProblem == nil ? .exited : .failed)
+                        }
+                    }
+                    if let message = launchProblem {
+                        errorMessage = message
                     }
                 }
                 gameIsRunning = false
@@ -679,6 +700,8 @@ final class LauncherModel {
         } catch {
             runtimeProgressGeneration &+= 1
             runtimeProgress = nil
+            launchProblem = error.localizedDescription
+            try? GameLauncher(paths: paths, runtime: runtime).recordBlockedLaunch(error.localizedDescription, vanillaFixes: useLoader)
             errorMessage = error.localizedDescription
             activity = .idle
         }
@@ -697,6 +720,7 @@ final class LauncherModel {
         quitRequested = true
         await GameLauncher(paths: paths, runtime: runtime).stopGame()
         await waitUntilWineStops()
+        vanillaSession = false
         gameIsRunning = false
         activity = .idle
     }

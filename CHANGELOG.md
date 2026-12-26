@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.4 (unreleased)
+
+Show launch errors above Play, capture blocked attempts and early exits, and offer direct launch for one session. FEX now lets VanillaFixes resolve the default game path.
+
 ## 0.4.3 (unreleased)
 
 Added local VanillaFixes session history, change detection, PE import inspection and a live official 1.5.3 preflight test.

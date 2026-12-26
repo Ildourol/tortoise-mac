@@ -529,3 +529,39 @@ func performanceLabels() {
     #expect(!plugged.contains("Cache on"))
     #expect(PEInspector.readASCII(at: Int.max, maxLength: 2, in: [65]) == nil)
 }
+
+@Test("FEX uses the VanillaFixes module directory and direct mode bypasses the loader")
+func vanillaDefaultPath() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let launcher = GameLauncher(paths: LauncherPaths(root: root), runtime: .fex)
+    let game = root.appending(path: "Turtle WoW")
+    func plan(_ enabled: Bool, _ file: String = "WoW.exe") -> LaunchPlan {
+        launcher.plan(for: game, client: PreparedClient(executable: file, renderer: .mtld3d, viaVanillaFixes: enabled), x87: .none)
+    }
+    #expect(plan(true).arguments == ["VanillaFixes.exe"])
+    #expect(plan(true).workingDirectory == game.standardizedFileURL)
+    #expect(plan(true).environment["WINEDEBUG"] == "-all,err+all")
+    #expect(plan(false).arguments == ["WoW.exe"])
+    #expect(plan(false).environment["WINEDEBUG"] == "-all")
+    #expect(plan(true, "Alternate.exe").arguments == ["VanillaFixes.exe", "Alternate.exe"])
+}
+
+@Test("A blocked launch replaces stale diagnostics and preserves the previous attempt")
+func blockedLaunchDiagnostics() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let launcher = GameLauncher(paths: LauncherPaths(root: root))
+    try launcher.recordBlockedLaunch("old attempt", vanillaFixes: false)
+    try launcher.recordBlockedLaunch("missing /Users/sample/Game/test.dll", vanillaFixes: true)
+    #expect(launcher.logTail().contains("VanillaFixes requested"))
+    #expect(!launcher.logTail().contains("sample"))
+    #expect(!launcher.logTail().contains("old attempt"))
+    #expect(try String(contentsOf: launcher.earlierLogURLs[0], encoding: .utf8).contains("old attempt"))
+    launcher.recordSessionEnd(status: 2, elapsed: 9, userQuit: false, crash: false)
+    #expect(launcher.logTail().contains("launcher status 2"))
+    #expect(GameLauncher.vanillaExitMessage(status: 2, elapsed: 22)?.contains("cancelled") == true)
+    #expect(GameLauncher.vanillaExitMessage(status: 0, elapsed: 6) != nil)
+    #expect(GameLauncher.vanillaExitMessage(status: 0, elapsed: 30) == nil)
+    #expect(GameLauncher.vanillaExitMessage(status: 1, elapsed: 30) != nil)
+}

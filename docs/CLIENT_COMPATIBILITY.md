@@ -1,5 +1,9 @@
 # Client Compatibility — Turtle WoW 1.18.1
 
+## VanillaFixes startup in 0.4.4
+
+Play once without VanillaFixes skips the loader for that attempt. It keeps dlls.txt, the saved loader preference, graphics settings and executable intact. Other client modifications may still be active. A VanillaFixes session indicates runtime activity only. Check Command-Tab for its DLL confirmation dialog. Review the list before accepting. A short session with exit code zero is inconclusive. Use Diagnostics → Export Redacted Report following a failed attempt before retrying.
+
 ## Testing updates in 0.4.3
 
 Use Mods → Rescan files after replacing local DLLs. Keep your existing dlls.txt. The stock VanillaFixes 1.5.3 list enables three optional files. Disable missing entries before testing. After playing and exiting normally, choose Mark as working. Up to ten working sets per folder are stored locally in launcher preferences. A set includes WoW.exe, loader, patcher and ordered active DLL paths and digests. It does not cover graphics settings, runtime version or addons. Changed combinations after confirmation require a one-launch test. VanillaHelpers restrictions still apply.

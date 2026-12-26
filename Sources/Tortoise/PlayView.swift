@@ -61,6 +61,24 @@ struct PlayView: View {
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 16)
                 }
             }
+            if let problem = model.launchProblem {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(problem).foregroundStyle(Theme.warning).lineLimit(4).textSelection(.enabled)
+                    HStack {
+                        Button("Review Mods") { selection = .mods }
+                        Button("Show Log") { model.showLaunchLog() }
+                        Button("Dismiss") { model.launchProblem = nil }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 30)
+            } else if model.vanillaSession {
+                Text("VanillaFixes session active. No game window? Use Command-Tab to check for a DLL confirmation prompt.")
+                    .foregroundStyle(Theme.warning).padding(.horizontal, 30)
+            }
+            if model.useVanillaFixesIfPresent && model.activity == .idle && model.clientFolder != nil {
+                Button("Play once without VanillaFixes") { Task { await model.play(direct: true) } }
+                    .disabled(isBusy || model.gameIsRunning)
+                    .padding(.horizontal, 30)
+            }
             actionBar
         }
         .navigationTitle("Play")
@@ -153,7 +171,7 @@ struct PlayView: View {
             return Headline(
                 symbol: "gamecontroller.fill",
                 tint: Theme.good,
-                title: "Turtle WoW is running",
+                title: model.vanillaSession ? "VanillaFixes session active" : "Turtle WoW is running",
                 detail: "Quit the game before changing addons or mods."
             )
         case .idle:
@@ -468,7 +486,7 @@ struct PlayView: View {
                 .disabled(isBusy)
         case .ready:
             if model.activity == .playing || model.gameIsRunning {
-                Button("Playing") {}
+                Button(model.vanillaSession ? "Active" : "Playing") {}
                     .buttonStyle(.play)
                     .disabled(true)
             } else {

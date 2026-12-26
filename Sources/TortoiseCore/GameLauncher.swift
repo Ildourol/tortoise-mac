@@ -639,7 +639,14 @@ public struct GameLauncher: Sendable {
             environment["FEX_HOSTFEATURES"] = "disableafp"
         }
 
-        let arguments = client.viaVanillaFixes ? ["VanillaFixes.exe", client.executable] : [client.executable]
+        // VanillaFixes 1.5.3 resolves WoW.exe relative to its own module. A bare
+        // WoW.exe argument overrides that absolute path with a relative one.
+        var arguments = [client.executable]
+        if client.viaVanillaFixes {
+            arguments = runtime == .fex && client.executable == "WoW.exe"
+                ? ["VanillaFixes.exe"] : ["VanillaFixes.exe", client.executable]
+            environment["WINEDEBUG"] = "-all,err+all"
+        }
         return LaunchPlan(
             executable: wineLoader,
             arguments: arguments,
@@ -668,6 +675,34 @@ public struct GameLauncher: Sendable {
         }
     }
 
+    public func recordBlockedLaunch(_ message: String, vanillaFixes: Bool) throws {
+        try FileManager.default.createDirectory(at: paths.logsDirectory, withIntermediateDirectories: true)
+        keepEarlierLogs()
+        let mode = vanillaFixes ? "VanillaFixes requested" : "Direct launch"
+        let text = "Tortoise \(LauncherIdentity.version) · \(mode)\nStopped before process launch: \(message)\n"
+        try Data(LogRedactor.redact(text).utf8).write(to: logURL, options: .atomic)
+    }
+
+    public func recordSessionEnd(status: Int32, elapsed: TimeInterval, userQuit: Bool, crash: Bool) {
+        guard SafeFileInfo(lstatAt: logURL)?.isRegularFile == true,
+              let file = try? FileHandle(forWritingTo: logURL) else { return }
+        defer { try? file.close() }
+        guard (try? file.seekToEnd()) != nil else { return }
+        let line = "\nSession ended · launcher status \(status) · \(Int(elapsed))s · quit requested \(userQuit) · crash detected \(crash)\n"
+        try? file.write(contentsOf: Data(line.utf8))
+    }
+
+    public static func vanillaExitMessage(status: Int32, elapsed: TimeInterval) -> String? {
+        if status == StartedGame.cancelledStatus {
+            return "VanillaFixes was cancelled. Check its DLL confirmation window with Command-Tab on the next launch."
+        }
+        if status != 0 { return "VanillaFixes exited with status \(status). Review the launch log." }
+        if elapsed < 15 {
+            return "The VanillaFixes session ended in under 15 seconds. WoW startup could not be confirmed."
+        }
+        return nil
+    }
+
     public func start(_ plan: LaunchPlan, header: [String]) async throws -> StartedGame {
         _ = try? await ToolRunner.run(wineServer, ["-k"], environment: plan.environment, timeout: .seconds(30))
         try FileManager.default.createDirectory(at: paths.logsDirectory, withIntermediateDirectories: true)
@@ -692,7 +727,10 @@ public struct GameLauncher: Sendable {
             signal.yield(finished.terminationStatus)
             signal.finish()
         }
-        try process.run()
+        do { try process.run() } catch {
+            try? log.close()
+            throw error
+        }
         let launcherExit = Task {
             var status: Int32 = -1
             for await code in exited { status = code }

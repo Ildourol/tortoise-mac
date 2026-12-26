@@ -227,7 +227,7 @@ func liveCommunityVanillaFixes() async throws {
     let prepared = try launcher.prepareClient(root, options: options, dryRun: true)
     #expect(prepared.viaVanillaFixes)
     #expect(prepared.modSession == options.expectedMods)
-    #expect(launcher.plan(for: root, client: prepared, x87: .none).arguments == ["VanillaFixes.exe", "WoW.exe"])
+    #expect(launcher.plan(for: root, client: prepared, x87: .none).arguments == ["VanillaFixes.exe"])
     try (Data(contentsOf: file) + Data([1])).write(to: file)
     #expect(throws: RuntimeError.self) { _ = try launcher.prepareClient(root, options: options, dryRun: true) }
 }

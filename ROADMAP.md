@@ -1,5 +1,9 @@
 # Development Roadmap
 
+## Startup recovery
+
+Give users a direct launch option and record startup outcomes before diagnosing individual mod failures.
+
 ## Local compatibility history
 
 Stage two compares active file versions and records local outcomes. Future work includes broader runtime testing.
