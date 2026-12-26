@@ -22,6 +22,7 @@ public struct ClientInspectionReport: Sendable, Equatable {
     public let companionFiles: [String]
     /// Files that warrant user awareness (e.g., Octo-specific redirectors). Never deleted automatically.
     public let warnings: [String]
+    public let compatibility: DLLCompatibility
     public let detectedMods: [String: String]
     public let executableBaseline: String
 
@@ -72,7 +73,6 @@ public enum ClientInspector {
         if unique.contains("unitxp_sp3") && unique.contains("wow_turbo") {
             issues.append("UnitXP SP3 and wow_turbo provide overlapping UnitXP functions.")
         }
-        if unique.contains("vanillahelpers") { issues.append("VanillaHelpers is incompatible with FEX.") }
         if unique.contains("octologin") { issues.append("OctoLogin can redirect logins. Remove its load entry.") }
         return issues
     }
@@ -131,9 +131,8 @@ public enum ClientInspector {
             .flatMap { SafeFileInfo(lstatAt: $0)?.isRegularFile } ?? false
         let hasDllsTxt = (try? SafeFS.containedURL(for: "dlls.txt", in: root))
             .flatMap { SafeFileInfo(lstatAt: $0)?.isRegularFile } ?? false
-        let dllFile = try? SafeFS.containedURL(for: "dlls.txt", in: root)
-        let oversized = dllFile.flatMap { SafeFileInfo(lstatAt: $0) }.map { $0.size > 1 << 20 } ?? false
-        let dllEntries = hasDllsTxt && !oversized ? DllsTxt.load(from: root).activeEntries : []
+        let compatibility = DLLCompatibility.scan(in: root)
+        let dllEntries = compatibility.entries
 
         let knownCompanions = ["TurtleWoW.exe", "TWPatcher.exe", "twloader.dll", "twdiscord.dll"]
         let companions = knownCompanions.filter { name in
@@ -141,15 +140,7 @@ public enum ClientInspector {
         }
 
         var detected: [String: String] = [:]
-        for name in ["UnitXP_SP3", "VanillaHelpers", "wow_turbo", "libSiliconPatch", "transmogfix"] {
-            for prefix in ["", "mods/"] {
-                let relative = prefix + name + ".dll"
-                guard let url = try? SafeFS.containedURL(for: relative, in: root),
-                      let info = SafeFileInfo(lstatAt: url), info.isRegularFile else { continue }
-                detected[name.lowercased()] = relative
-                break
-            }
-        }
+        for row in compatibility.rows where row.present { detected[row.id] = row.path }
         var baseline = "No local baseline"
         if let file = try? SafeFS.containedURL(for: ".tortoise/import-manifest.json", in: root, allowStateDirectory: true),
            let info = SafeFileInfo(lstatAt: file), info.isRegularFile, info.size <= 16 << 20,
@@ -157,8 +148,17 @@ public enum ClientInspector {
            let entry = manifest.entries.first(where: { $0.relativePath.lowercased() == "wow.exe" }) {
             baseline = entry.sha256 == exeInfo.sha256 && entry.size == exeInfo.fileSize ? "Matches local import" : "Changed since import"
         }
-        var warnings = conflicts(in: dllEntries)
-        if oversized { warnings.append("dlls.txt exceeds the inspection size limit.") }
+        var warnings = compatibility.issues
+        if verStr == "1.18.1", buildStr == "7272" {
+            for file in ["DivxDecoder.dll", "fmod.dll"] {
+                if let url = try? SafeFS.containedURL(for: file, in: root),
+                   SafeFileInfo(lstatAt: url)?.isRegularFile == true { continue }
+                warnings.append("Check \(file) in the game folder. This client normally requires it.")
+            }
+        }
+        if compatibility.experimentalHelper {
+            warnings.append("VanillaHelpers 1.1.2 has reported FEX issues. Disable it or explicitly test one launch on 1.18.1 build 7272.")
+        }
         if baseline == "Changed since import" { warnings.append("WoW.exe changed since registration. Verify the source of the update.") }
         if dllEntries.contains(where: { CommunityMod.normalizedModName($0) == "transmogfix" }) {
             warnings.append("transmogfix is listed in dlls.txt. Compatibility is unverified.")
@@ -205,7 +205,7 @@ public enum ClientInspector {
             hasDllsTxt: hasDllsTxt,
             dllsTxtEntries: dllEntries,
             companionFiles: companions,
-            warnings: warnings, detectedMods: detected, executableBaseline: baseline
+            warnings: warnings, compatibility: compatibility, detectedMods: detected, executableBaseline: baseline
         )
     }
 

@@ -58,6 +58,7 @@ final class LauncherModel {
         didSet {
             defaults.set(clientFolder?.path(percentEncoded: false), forKey: Keys.clientFolder)
             if clientFolder != oldValue {
+                helperTrial = nil
                 addonUpdates = []
                 addonMessage = nil
                 addonError = nil
@@ -92,6 +93,7 @@ final class LauncherModel {
     var renderer: Renderer {
         didSet { defaults.set(renderer.rawValue, forKey: Keys.renderer) }
     }
+    var helperTrial: ClientInspectionReport?
     var useVanillaFixesIfPresent: Bool {
         didSet { defaults.set(useVanillaFixesIfPresent, forKey: Keys.useVanillaFixes) }
     }
@@ -577,9 +579,11 @@ final class LauncherModel {
             let opts = LaunchOptions(
                 renderer: renderer,
                 useVanillaFixesIfPresent: useVanillaFixesIfPresent,
+                helperTrial: helperTrial,
                 clearWDBBeforeLaunch: clearWDBBeforeLaunch,
                 serverProfile: selectedServer
             )
+            helperTrial = nil
             let prepared = try await Task.detached {
                 try launcher.prepareClient(folder, options: opts)
             }.value

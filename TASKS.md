@@ -1,5 +1,10 @@
 # Task Backlog
 
+## DLL compatibility
+
+- [x] Inspect local files, check the loader pair and back up individual list changes.
+- [ ] Test each mod alone and together in-game on Apple Silicon.
+
 Prioritized engineering backlog synchronized with [ROADMAP.md](ROADMAP.md).
 
 Legend: `[x]` Done · `[ ]` Pending · `[!]` Blocked / Needs user input or Apple Silicon hardware

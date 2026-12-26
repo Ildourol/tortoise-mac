@@ -60,7 +60,7 @@ public enum CommunityError: LocalizedError {
         case .integrity: "The file does not match the reviewed release."
         case .unsafeList: "Cannot safely edit dlls.txt. Check its encoding and permissions."
         case .enabled: "Disable this mod in dlls.txt first."
-        case .conflict: "Disable libSiliconPatch before enabling nampower."
+        case .conflict: "Review conflicting DLLs in Mods before enabling this entry."
         }
     }
 }
@@ -98,7 +98,7 @@ public struct CommunityMod: Identifiable, Sendable {
         return .protected
     }
 
-    private func list(_ root: URL) throws -> DllsTxt {
+    static func checkedList(_ root: URL) throws -> DllsTxt {
         let url = try SafeFS.containedURL(for: "dlls.txt", in: root)
         guard let info = SafeFileInfo(lstatAt: url) else { return DllsTxt() }
         guard info.isRegularFile, info.size <= 1 << 20 else { throw CommunityError.unsafeList }
@@ -121,11 +121,11 @@ public struct CommunityMod: Identifiable, Sendable {
     }
 
     public func active(in root: URL) throws -> Bool {
-        try list(root).activeEntries.contains(where: matches)
+        try Self.checkedList(root).activeEntries.contains(where: matches)
     }
 
     public func setEnabled(_ enabled: Bool, in root: URL) throws {
-        var document = try list(root)
+        var document = try Self.checkedList(root)
         let original = document.encode()
         document.lines.removeAll(where: matches)
         if enabled {

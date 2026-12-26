@@ -1,5 +1,9 @@
 # Development Roadmap
 
+## Local DLL support
+
+Stage one covers identity, configuration and preflight checks. Stage two requires on-device gameplay evidence before marking any mod compatible.
+
 Phased plan for building the standalone, open-source macOS launcher based on OctoMac (`upstream/octomac` @ `248bb41`, v0.1.17) and referencing WoWSilicon.
 
 ---

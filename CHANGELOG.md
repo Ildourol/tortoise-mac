@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2 (unreleased)
+
+Added local DLL inspection, reversible load-list controls and FEX preflight checks. VanillaFixes on FEX now requires the matching 1.5.3 loader and patcher.
+
 All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and future releases will follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).

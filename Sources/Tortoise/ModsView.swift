@@ -4,20 +4,6 @@ import TortoiseCore
 struct ModsView: View {
     @Environment(LauncherModel.self) private var model
 
-    private struct ReferenceMod: Identifiable {
-        let id: String
-        let name: String
-        let summary: String
-    }
-
-    private static let referenceMods: [ReferenceMod] = [
-        ReferenceMod(id: "transmogfix", name: "transmogfix", summary: "Transmog helper. Filename alone cannot identify its publisher."),
-        ReferenceMod(id: "unitxp_sp3", name: "UnitXP SP3", summary: "Extended combat, camera, and targeting helpers via DLL injection."),
-        ReferenceMod(id: "vanillahelpers", name: "VanillaHelpers", summary: "Memory and texture-limit helpers (incompatible with FEX)."),
-        ReferenceMod(id: "wow_turbo", name: "wow_turbo", summary: "Frame-pacing and client performance DLL mod."),
-        ReferenceMod(id: "libsiliconpatch", name: "libSiliconPatch", summary: "Apple Silicon Wine compatibility patch DLL."),
-    ]
-
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
@@ -48,8 +34,9 @@ struct ModsView: View {
                         if let report = model.inspection {
                             Section {
                                 statusRow("WoW.exe", value: report.executableBaseline)
-                                statusRow("Next launch", value: model.useVanillaFixesIfPresent && report.hasVanillaFixes ? "VanillaFixes.exe" : "WoW.exe")
-                                statusRow("VanillaFixes.exe", value: report.hasVanillaFixes ? "Present" : "Not present (clean Turtle WoW 1.18.1)")
+                                statusRow("Next launch", value: model.useVanillaFixesIfPresent && report.hasVanillaFixes ? (report.compatibility.issues.isEmpty && (!report.compatibility.experimentalHelper || model.helperTrial == report) ? "VanillaFixes.exe" : "Blocked · review warnings") : "WoW.exe")
+                                statusRow("VanillaFixes.exe", value: report.compatibility.loader.identity)
+                                statusRow("VfPatcher.dll", value: report.compatibility.patcher.identity)
                                 statusRow("d3d9.dll", value: report.hasD3D9 ? "Present" : "Not present (builtin MTLd3D)")
                                 statusRow(
                                     "dlls.txt",
@@ -83,31 +70,8 @@ struct ModsView: View {
                             Text("DXVK is optional in Display settings.")
                         }
 
-                        Section {
-                            ForEach(Self.referenceMods) { mod in
-                                HStack(alignment: .top, spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(mod.name)
-                                            .font(Theme.display(14, weight: 700))
-                                            .foregroundStyle(Theme.accent)
-                                        Text(mod.summary)
-                                            .font(.callout)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 12)
-                                    Text(model.inspection?.modStatus(mod.id) ?? "Awaiting inspection")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(Theme.warning)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(Theme.warning.opacity(0.14), in: .capsule)
-                                }
-                                .padding(.vertical, 2)
-                            }
-                        } header: {
-                            PanelTitle("Other client mods")
-                        } footer: {
-                            Text("Checks the game folder, mods folder and dlls.txt. Listed means configured, not confirmed loaded.")
+                        if let report = model.inspection {
+                            LocalDLLs(report: report)
                         }
                     }
                     .formStyle(.grouped)
@@ -188,7 +152,7 @@ private struct ManagedMods: View {
         } footer: {
             Text("Install downloads the selected version from its author. Enable edits dlls.txt and saves a backup. Hashes verify file identity. Compatibility with your game and server is untested.")
         }
-        .task { await reload() }
+        .task(id: model.inspection?.dllsTxtEntries) { await reload() }
         .confirmationDialog("Confirm mod change", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
                             titleVisibility: .visible, presenting: pending) { request in
             Button("\(request.action.rawValue) \(request.mod.name)") { Task { await run(request) } }
@@ -232,6 +196,69 @@ private struct ManagedMods: View {
             model.errorMessage = message
         }
         await reload()
+        model.activity = .idle
+        await model.refreshClientStatus()
+    }
+}
+
+private struct LocalDLLs: View {
+    @Environment(LauncherModel.self) private var model
+    let report: ClientInspectionReport
+    @State private var pending: DLLCompatibility.Row?
+    private var busy: Bool {
+        model.activity != .idle || model.gameIsRunning || model.addonBusy || model.patchBusy
+    }
+
+    var body: some View {
+        Section {
+            if report.compatibility.experimentalHelper && report.compatibility.issues.isEmpty &&
+                report.buildStringAt0x437C04 == "1.18.1" && report.buildNumberAt0x437BFC == "7272" {
+                Toggle("Test VanillaHelpers once · may crash under FEX", isOn: Binding(
+                    get: { model.helperTrial == report },
+                    set: { model.helperTrial = $0 ? report : nil }
+                )).disabled(busy || !model.useVanillaFixesIfPresent)
+            }
+            ForEach(report.compatibility.rows) { row in
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(row.path).foregroundStyle(Theme.accent).textSelection(.enabled)
+                        Text((row.listed ? "Listed" : "Inactive") + " · " + row.identity)
+                            .foregroundStyle(Theme.text)
+                        if let hash = row.sha256 {
+                            Text(hash).font(.caption.monospaced()).textSelection(.enabled)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if row.listed || (row.problem == nil && row.id != "vfpatcher" &&
+                        (row.id != "vanillahelpers" || row.version != nil)) {
+                        Button(row.listed ? "Disable" : "Enable") { pending = row }.disabled(busy)
+                    }
+                }
+            }
+        } header: {
+            PanelTitle("Local DLLs")
+        } footer: {
+            Text("Listed means configured in dlls.txt. File identity cannot confirm successful loading or gameplay. Changes save a backup in .tortoise/backups/mods.")
+        }
+        .confirmationDialog("Change dlls.txt?", isPresented: Binding(
+            get: { pending != nil }, set: { if !$0 { pending = nil } }
+        ), titleVisibility: .visible, presenting: pending) { row in
+            Button(row.listed ? "Disable" : "Enable") { Task { await change(row) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { row in
+            Text("\(row.path) · \(report.root.displayPath)\nOnly enable files you trust. DLLs can run with your permissions.")
+        }
+    }
+
+    private func change(_ row: DLLCompatibility.Row) async {
+        guard !busy, model.clientFolder?.standardizedFileURL == report.root else { return }
+        model.activity = .preparing("Updating dlls.txt…")
+        model.helperTrial = nil
+        let snapshot = report
+        do {
+            try await Task.detached { try snapshot.compatibility.toggle(row, in: snapshot.root) }.value
+        } catch { model.errorMessage = error.localizedDescription }
         model.activity = .idle
         await model.refreshClientStatus()
     }

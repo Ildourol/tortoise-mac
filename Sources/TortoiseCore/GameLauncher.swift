@@ -42,6 +42,7 @@ public struct LaunchOptions: Sendable, Equatable {
     public var d9vkPolicy: D9VKPolicy
     public var wineRosettaPolicy: WineRosettaPolicy
     /// Off by default because clean Turtle WoW `1.18.1-7272` does NOT ship `VanillaFixes.exe`.
+    public var helperTrial: ClientInspectionReport?
     public var useVanillaFixesIfPresent: Bool
     /// Clears `<client>/WDB` before launch to prevent stale server-cache crashes.
     public var clearWDBBeforeLaunch: Bool
@@ -53,9 +54,11 @@ public struct LaunchOptions: Sendable, Equatable {
         d9vkPolicy: D9VKPolicy = .none,
         wineRosettaPolicy: WineRosettaPolicy = .none,
         useVanillaFixesIfPresent: Bool = false,
+        helperTrial: ClientInspectionReport? = nil,
         clearWDBBeforeLaunch: Bool = false,
         serverProfile: ServerProfile? = nil
     ) {
+        self.helperTrial = helperTrial
         self.renderer = renderer
         self.d9vkPolicy = d9vkPolicy
         self.wineRosettaPolicy = wineRosettaPolicy
@@ -291,16 +294,27 @@ public struct GameLauncher: Sendable {
         }
 
         // Re-read the load list at launch, even if inspection is stale.
-        if options.useVanillaFixesIfPresent,
-           SafeFileInfo(lstatAt: try SafeFS.containedURL(for: "VanillaFixes.exe", in: root))?.isRegularFile == true {
-            let list = try SafeFS.containedURL(for: "dlls.txt", in: root)
-            if let info = SafeFileInfo(lstatAt: list) {
-                guard info.isRegularFile, info.size <= 1 << 20 else { throw CommunityError.unsafeList }
-                let data = try Data(contentsOf: list)
-                guard !data.contains(0), DllsTxt.parse(data).encode() == data else { throw CommunityError.unsafeList }
-                let issues = ClientInspector.conflicts(in: DllsTxt.parse(data).activeEntries)
-                if !issues.isEmpty { throw RuntimeError.toolFailed("VanillaFixes", issues.joined(separator: " ")) }
+        let vanillaFixesURL = try SafeFS.containedURL(for: "VanillaFixes.exe", in: root)
+        let hasVanillaFixes = SafeFileInfo(lstatAt: vanillaFixesURL)?.isRegularFile == true
+        if options.useVanillaFixesIfPresent && hasVanillaFixes {
+            let report = try ClientInspector.inspect(clientRoot: root)
+            let scan = report.compatibility
+            var issues = ClientInspector.conflicts(in: scan.entries)
+            if runtime == .fex {
+                issues = scan.issues + scan.runtimeIssues(in: wineDirectory)
+                if scan.experimentalHelper {
+                    guard let trial = options.helperTrial, trial.root == root,
+                          trial.exeInfo.sha256 == exeSHA, report.exeInfo.sha256 == exeSHA,
+                          trial.compatibility == scan, report.exeInfo.isWindowsGUI32,
+                          report.buildNumberAt0x437BFC == "7272", report.buildStringAt0x437C04 == "1.18.1" else {
+                        throw RuntimeError.toolFailed("VanillaHelpers", "Disable it in Mods or confirm a one-launch trial for 1.18.1 build 7272.")
+                    }
+                    notes.append("Experimental VanillaHelpers 1.1.2 trial. FEX compatibility unverified.")
+                }
+            } else {
+                _ = try CommunityMod.checkedList(root)
             }
+            if !issues.isEmpty { throw RuntimeError.toolFailed("VanillaFixes", issues.joined(separator: " ")) }
         }
         if !dryRun, try RealmlistManager.audit(in: root).hasOctoOverride {
             throw RuntimeError.blockedOctoConfiguration("Review Server and apply a clean profile before Play.")
@@ -328,8 +342,6 @@ public struct GameLauncher: Sendable {
         }
 
         // 4. Optional VanillaFixes opt-in (clean Turtle WoW 1.18.1-7272 has no VanillaFixes.exe).
-        let vanillaFixesURL = try SafeFS.containedURL(for: "VanillaFixes.exe", in: root)
-        let hasVanillaFixes = SafeFileInfo(lstatAt: vanillaFixesURL)?.isRegularFile == true
         let viaVanillaFixes = options.useVanillaFixesIfPresent && hasVanillaFixes
         if options.useVanillaFixesIfPresent && !hasVanillaFixes {
             notes.append("VanillaFixes.exe is not present; launching clean WoW.exe directly.")

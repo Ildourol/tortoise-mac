@@ -1,5 +1,13 @@
 # Client Compatibility — Turtle WoW 1.18.1
 
+## Local DLL inspection in 0.4.2
+
+In Mods, listed means configured in dlls.txt. The scanner checks relative paths, PE32 type and release hashes. Unknown third-party DLLs can still run when VanillaFixes is enabled. Only use trusted files. FEX requires the 1.5.3 VanillaFixes.exe and VfPatcher.dll pair. The launcher checks nampower runtime components and warns about missing game audio and video libraries. These checks do not resolve every dynamic dependency.
+
+Disable VanillaHelpers for normal use. The matching 1.1.2 file is experimental on 1.18.1 build 7272 and requires a fresh trial selection before Play. Changing the executable, inspected files or list invalidates that selection. File identity never authorizes binary patches. Disable VanillaFixes to launch directly.
+
+Local DLL controls preserve load order when restoring a disabled line and back up dlls.txt in .tortoise/backups/mods. No third-party DLL is bundled.
+
 Compatibility assessment for running a **user-supplied, clean Turtle WoW 1.18.1 client** on Apple Silicon macOS.
 
 > [!WARNING]

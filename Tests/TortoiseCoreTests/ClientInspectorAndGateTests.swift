@@ -85,3 +85,44 @@ func conflictPreflight() throws {
     }
     #expect(try launcher.prepareClient(root).executable == "WoW.exe")
 }
+
+@Test("Local DLL controls preserve the exact list and reject stale edits")
+func localDLLControls() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let bytes = Data([0xef, 0xbb, 0xbf]) + Data("#a.dll\r\n  mods\\a.dll ; note\r\nb.dll".utf8)
+    let list = try TestSupport.writeFile("dlls.txt", content: bytes, in: root)
+    _ = try TestSupport.writeFile("mods/a.dll", content: Data(TestSupport.makeSyntheticPE32Exe(isDLL: true)), in: root)
+    let scan = DLLCompatibility.scan(in: root)
+    #expect(scan.rows[0].problem == nil)
+    #expect(scan.rows[1].problem == "Missing")
+    try scan.toggle(scan.rows[0], in: root)
+    #expect(throws: CommunityError.unsafeList) { try scan.toggle(scan.rows[1], in: root) }
+    let changed = DLLCompatibility.scan(in: root)
+    #expect(changed.entries == ["b.dll"])
+    let row = try #require(changed.rows.first { $0.id == "a" })
+    try changed.toggle(row, in: root)
+    #expect(try Data(contentsOf: list) == bytes)
+    let backups = try FileManager.default.contentsOfDirectory(at: root.appending(path: ".tortoise/backups/mods"), includingPropertiesForKeys: nil)
+    #expect(backups.count == 2)
+}
+
+@Test("FEX distinguishes invalid, unverified, missing and conflicting files")
+func localDLLGates() throws {
+    let root = try TestSupport.makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let dll = Data(TestSupport.makeSyntheticPE32Exe(isDLL: true))
+    _ = try TestSupport.writeFile("VanillaHelpers.dll", content: dll, in: root)
+    _ = try TestSupport.writeFile("wrong.dll", content: Data(TestSupport.makeSyntheticPE32Exe()), in: root)
+    _ = try TestSupport.writeFile("dlls.txt", content: Data("VanillaHelpers.dll\nwrong.dll\n../unsafe.dll\nnampower.dll".utf8), in: root)
+    let scan = DLLCompatibility.scan(in: root)
+    #expect(!scan.experimentalHelper)
+    #expect(scan.issues.contains { $0.contains("Unrecognized VanillaHelpers") })
+    #expect(scan.issues.contains { $0.contains("VfPatcher.dll") })
+    #expect(scan.rows[1].problem != nil)
+    #expect(!scan.rows[2].present)
+    #expect(scan.runtimeIssues(in: root).count == 4)
+    #expect(DLLCompatibility.release("vanillahelpers", digest: "1e74ddf6484c23482550d5f9e5f9d291085c4ac538d3b3ed9d87155521841196") == "1.1.2")
+    #expect(DLLCompatibility.release("nampower", digest: "unknown") == nil)
+    #expect(ClientInspector.conflicts(in: ["VanillaHelpers.dll"]).isEmpty)
+}
