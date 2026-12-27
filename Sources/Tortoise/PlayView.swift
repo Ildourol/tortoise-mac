@@ -516,6 +516,9 @@ struct PlayView: View {
         let build = report.buildNumberAt0x437BFC.map { " (\($0))" } ?? ""
         switch report.signatureDecision {
         case .matchedProfile(let profile):
+            if profile == ExeSignatureGate.tweaked7272 {
+                return "\(ver)\(build) · Tweaked (read-only)"
+            }
             return "\(ver)\(build) · Verified"
                 + (profile.binaryPatchesAllowed ? "" : " (read-only)")
         case .unknownBinary:

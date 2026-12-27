@@ -1,5 +1,11 @@
 # Client Compatibility — Turtle WoW 1.18.1
 
+## Executable identity in 0.4.5
+
+Play displays Tweaked (read-only) for the 4,907,008-byte client with SHA-256 23c3aa49675dd71e30ab759c1d88f574dfa2721134aae8002399ff6af0dcb577. The stock client retains its own profile. Both keep executable patches disabled. A profile identifies bytes only and makes no stability or publisher guarantee.
+
+VanillaFixes 1.5.3 requires the 88,576-byte loader with SHA-256 228d7bb5e3b5b0c2062d6c5f40c38c2a173e4c80d8a5d9e4077be800431b48a3 and the existing matching VfPatcher.dll. No client or loader is distributed.
+
 ## VanillaFixes startup in 0.4.4
 
 Play once without VanillaFixes skips the loader for that attempt. It keeps dlls.txt, the saved loader preference, graphics settings and executable intact. Other client modifications may still be active. A VanillaFixes session indicates runtime activity only. Check Command-Tab for its DLL confirmation dialog. Review the list before accepting. A short session with exit code zero is inconclusive. Use Diagnostics → Export Redacted Report following a failed attempt before retrying.

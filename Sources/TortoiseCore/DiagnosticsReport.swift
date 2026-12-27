@@ -22,7 +22,15 @@ public struct DiagnosticsSnapshot: Sendable, Equatable {
         if let clientRoot {
             let cached = inspection?.root == clientRoot.standardizedFileURL ? inspection : nil
             if let report = cached ?? (try? ClientInspector.inspect(clientRoot: clientRoot)) {
+                let profileName: String
+                switch report.signatureDecision {
+                case .matchedProfile(let profile): profileName = profile.displayName
+                case .unknownBinary: profileName = "Unrecognized"
+                }
                 summary = [
+                    "Client profile: \(profileName)",
+                    "VanillaFixes.exe: \(report.compatibility.loader.identity)",
+                    "VfPatcher.dll: \(report.compatibility.patcher.identity)",
                     "WoW.exe SHA-256: \(report.exeInfo.sha256) (\(report.exeInfo.fileSize) B)",
                     "Executable baseline: \(report.executableBaseline)",
                     "Build strings: \(report.buildStringAt0x437C04 ?? "n/a") / \(report.buildNumberAt0x437BFC ?? "n/a")",

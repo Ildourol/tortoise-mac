@@ -1,5 +1,9 @@
 # Task Backlog
 
+## Executable recognition
+
+- [x] Test exact tweaked WoW.exe and VanillaFixes 1.5.3 identities and reject mismatches.
+
 ## Startup troubleshooting
 
 - [x] Surface blocked launches, cancellation and early exit. Add direct launch recovery.

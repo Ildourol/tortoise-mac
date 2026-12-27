@@ -231,3 +231,17 @@ func liveCommunityVanillaFixes() async throws {
     try (Data(contentsOf: file) + Data([1])).write(to: file)
     #expect(throws: RuntimeError.self) { _ = try launcher.prepareClient(root, options: options, dryRun: true) }
 }
+
+@Test("Tweaked 7272 and VanillaFixes 1.5.3 require exact distinct file identities")
+func tweakedClientAndLoader() {
+    let game = "23c3aa49675dd71e30ab759c1d88f574dfa2721134aae8002399ff6af0dcb577"
+    let loader = "228d7bb5e3b5b0c2062d6c5f40c38c2a173e4c80d8a5d9e4077be800431b48a3"
+    #expect(ExeSignatureGate.evaluate(sha256: game, fileSize: 4_907_008) == .matchedProfile(ExeSignatureGate.tweaked7272))
+    #expect(!ExeSignatureGate.allowsBinaryPatching(sha256: game, fileSize: 4_907_008))
+    #expect(ExeSignatureGate.evaluate(sha256: game, fileSize: 4_907_009) == .unknownBinary(sha256: game, size: 4_907_009))
+    let changed = String(game.dropLast()) + "8"
+    #expect(ExeSignatureGate.evaluate(sha256: changed, fileSize: 4_907_008) == .unknownBinary(sha256: changed, size: 4_907_008))
+    #expect(DLLCompatibility.release("vanillafixes", digest: loader, fileSize: 88_576) == "1.5.3")
+    #expect(DLLCompatibility.release("vanillafixes", digest: loader, fileSize: 88_575) == nil)
+    #expect(DLLCompatibility.release("vanillafixes", digest: game, fileSize: 88_576) == nil)
+}

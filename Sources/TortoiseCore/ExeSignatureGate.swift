@@ -35,9 +35,22 @@ public struct KnownClientProfile: Sendable, Equatable, Identifiable {
 }
 
 public enum ExeSignatureGate {
-    /// Known verified client profiles. All have `binaryPatchesAllowed == false` by default
+    /// Identifies the supplied modified client without granting it patch permissions.
+    public static let tweaked7272 = KnownClientProfile(
+        id: "turtle-1.18.1-7272-tweaked",
+        displayName: "Turtle WoW 1.18.1 (build 7272, Tweaked)",
+        expectedFileSize: 4_907_008,
+        expectedSHA256: "23c3aa49675dd71e30ab759c1d88f574dfa2721134aae8002399ff6af0dcb577",
+        versionLabel: "1.18.1",
+        buildNumber: "7272",
+        binaryPatchesAllowed: false,
+        notes: "User-modified client. Exact file identity only. Preserve existing tweaks."
+    )
+
+    /// Known client profiles. All have `binaryPatchesAllowed == false` by default
     /// until verified on physical Apple Silicon hardware (MacBook Air M4).
     public static let knownProfiles: [KnownClientProfile] = [
+        tweaked7272,
         KnownClientProfile(
             id: "turtle-1.18.1-7272-hotfix-2026-04-12",
             displayName: "Turtle WoW 1.18.1 (build 7272, Hotfix 2026-04-12)",

@@ -35,7 +35,8 @@ public struct DLLCompatibility: Sendable, Equatable {
         rows.contains { $0.listed && $0.id == "vanillahelpers" && $0.version == "1.1.2" }
     }
 
-    static func release(_ id: String, digest: String) -> String? {
+    static func release(_ id: String, digest: String, fileSize: Int64? = nil) -> String? {
+        if id == "vanillafixes", fileSize != 88_576 { return nil }
         switch (id, digest) {
         case ("vanillafixes", "228d7bb5e3b5b0c2062d6c5f40c38c2a173e4c80d8a5d9e4077be800431b48a3"),
              ("vfpatcher", "f283b6b5ad8042e7995eff9768c150042dd47de6e5f00ffe530d2e67743df81d"): return "1.5.3"
@@ -56,7 +57,7 @@ public struct DLLCompatibility: Sendable, Equatable {
         if path.hasPrefix("./") { path.removeFirst(2) }
         func result(_ problem: String?, _ present: Bool = false, _ info: PEInfo? = nil) -> Row {
             Row(id: id, path: path, listed: listed, present: present, sha256: info?.sha256,
-                version: info.flatMap { release(id, digest: $0.sha256) },
+                version: info.flatMap { release(id, digest: $0.sha256, fileSize: $0.fileSize) },
                 embeddedVersion: info?.fileVersion, imports: info?.importedModules, problem: problem)
         }
         guard exe || path.lowercased().hasSuffix(".dll"), !path.contains(":"),

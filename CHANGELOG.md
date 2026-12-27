@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.5 (unreleased)
+
+Recognize the tweaked 1.18.1 build 7272 client by exact size and SHA-256. Report the client profile and both VanillaFixes components in diagnostics.
+
 ## 0.4.4 (unreleased)
 
 Show launch errors above Play, capture blocked attempts and early exits, and offer direct launch for one session. FEX now lets VanillaFixes resolve the default game path.

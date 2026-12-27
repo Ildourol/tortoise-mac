@@ -1,5 +1,9 @@
 # Development Roadmap
 
+## Executable profiles
+
+0.4.5 distinguishes the tweaked 7272 build from the stock client. Investigating the reported shutdown crash remains separate.
+
 ## Startup recovery
 
 Give users a direct launch option and record startup outcomes before diagnosing individual mod failures.

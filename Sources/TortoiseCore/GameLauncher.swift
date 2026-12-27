@@ -294,7 +294,7 @@ public struct GameLauncher: Sendable {
         let signature = ExeSignatureGate.evaluate(sha256: exeSHA, fileSize: exeSize)
         switch signature {
         case .matchedProfile(let profile):
-            notes.append("Verified client binary: \(profile.displayName) (binary patches disabled).")
+            notes.append("Matched client profile: \(profile.displayName) (binary patches disabled).")
         case .unknownBinary:
             notes.append("Unrecognized WoW.exe SHA-256; running unmodified with all binary patches disabled.")
         }
